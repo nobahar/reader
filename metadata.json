@@ -1,0 +1,6 @@
+{
+  "name": "Sayan Reader",
+  "description": "Bilingual (Persian & English) document dock and reader for opening .pdf and .spdf files with customizable watermark protection and export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

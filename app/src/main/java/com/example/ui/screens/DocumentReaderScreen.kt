@@ -1,0 +1,895 @@
+package com.example.ui.screens
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BrandingWatermark
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.AppLanguage
+import com.example.pdf.DocumentError
+import com.example.pdf.DocumentSession
+import com.example.pdf.WatermarkConfig
+import com.example.ui.ExportStatus
+import com.example.ui.ReaderState
+import com.example.ui.ReadingMode
+import com.example.ui.components.FormatBadge
+import com.example.ui.components.WatermarkOverlay
+import com.example.ui.components.WatermarkSettingsDialog
+import com.example.ui.components.formatFileSizeLocalized
+import com.example.ui.components.localizeDigits
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@Composable
+fun DocumentReaderScreen(
+    readerState: ReaderState,
+    language: AppLanguage,
+    watermarkConfig: WatermarkConfig,
+    onClose: () -> Unit,
+    onPickAnotherFile: () -> Unit,
+    onPageVisible: (Int) -> Unit,
+    onToggleControls: () -> Unit,
+    onCycleReadingMode: () -> Unit,
+    onShowInfoDialog: (Boolean) -> Unit,
+    onShowJumpDialog: (Boolean) -> Unit,
+    onShowWatermarkDialog: (Boolean) -> Unit,
+    onUpdateWatermarkConfig: (WatermarkConfig) -> Unit,
+    onRequestExportWatermarkedPdf: (String) -> Unit,
+    onClearExportStatus: () -> Unit,
+    onShareCurrent: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(enabled = true) {
+        onClose()
+    }
+
+    when (readerState) {
+        ReaderState.Closed -> Unit
+        is ReaderState.Loading -> {
+            ReaderLoadingView(
+                displayName = readerState.displayName,
+                onBack = onClose,
+                modifier = modifier,
+            )
+        }
+
+        is ReaderState.Error -> {
+            ReaderErrorView(
+                error = readerState.error,
+                onBack = onClose,
+                onPickAnotherFile = onPickAnotherFile,
+                modifier = modifier,
+            )
+        }
+
+        is ReaderState.Open -> {
+            ReaderOpenContent(
+                state = readerState,
+                language = language,
+                watermarkConfig = watermarkConfig,
+                onClose = onClose,
+                onPageVisible = onPageVisible,
+                onToggleControls = onToggleControls,
+                onCycleReadingMode = onCycleReadingMode,
+                onShowInfoDialog = onShowInfoDialog,
+                onShowJumpDialog = onShowJumpDialog,
+                onShowWatermarkDialog = onShowWatermarkDialog,
+                onUpdateWatermarkConfig = onUpdateWatermarkConfig,
+                onRequestExportWatermarkedPdf = onRequestExportWatermarkedPdf,
+                onClearExportStatus = onClearExportStatus,
+                onShareCurrent = onShareCurrent,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderOpenContent(
+    state: ReaderState.Open,
+    language: AppLanguage,
+    watermarkConfig: WatermarkConfig,
+    onClose: () -> Unit,
+    onPageVisible: (Int) -> Unit,
+    onToggleControls: () -> Unit,
+    onCycleReadingMode: () -> Unit,
+    onShowInfoDialog: (Boolean) -> Unit,
+    onShowJumpDialog: (Boolean) -> Unit,
+    onShowWatermarkDialog: (Boolean) -> Unit,
+    onUpdateWatermarkConfig: (WatermarkConfig) -> Unit,
+    onRequestExportWatermarkedPdf: (String) -> Unit,
+    onClearExportStatus: () -> Unit,
+    onShareCurrent: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val session = state.session
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.initialScrollPage)
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val exportSuccessText = stringResource(R.string.watermark_export_success)
+    val exportFailedText = stringResource(R.string.watermark_export_failed)
+
+    LaunchedEffect(state.exportStatus) {
+        when (state.exportStatus) {
+            ExportStatus.SUCCESS -> {
+                snackbarHostState.showSnackbar(exportSuccessText)
+                onClearExportStatus()
+            }
+            ExportStatus.FAILED -> {
+                snackbarHostState.showSnackbar(exportFailedText)
+                onClearExportStatus()
+            }
+            else -> Unit
+        }
+    }
+
+    val visiblePageIndex by remember {
+        derivedStateOf { listState.firstVisibleItemIndex }
+    }
+
+    LaunchedEffect(visiblePageIndex) {
+        onPageVisible(visiblePageIndex)
+    }
+
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    val canvasBackground = when (state.readingMode) {
+        ReadingMode.LIGHT -> Color(0xFFE7E2D8)
+        ReadingMode.SEPIA -> Color(0xFFE6D9C2)
+        ReadingMode.DARK -> Color(0xFF101317)
+    }
+
+    val pageColorFilter = remember(state.readingMode) {
+        when (state.readingMode) {
+            ReadingMode.LIGHT -> null
+            ReadingMode.SEPIA -> ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        0.96f, 0f, 0f, 0f, 8f,
+                        0f, 0.91f, 0f, 0f, 4f,
+                        0f, 0f, 0.80f, 0f, -4f,
+                        0f, 0f, 0f, 1f, 0f,
+                    )
+                )
+            )
+            ReadingMode.DARK -> ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        -0.90f, 0f, 0f, 0f, 240f,
+                        0f, -0.90f, 0f, 0f, 236f,
+                        0f, 0f, -0.88f, 0f, 228f,
+                        0f, 0f, 0f, 1f, 0f,
+                    )
+                )
+            )
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(canvasBackground),
+    ) {
+        val density = LocalDensity.current
+        val containerWidthPx = with(density) { maxWidth.roundToPx() }
+        val containerHeightPx = with(density) { maxHeight.roundToPx() }
+        val renderWidthPx = (containerWidthPx.coerceAtMost(1400) * 1.35f).roundToInt()
+
+        val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+            val newScale = (scale * zoomChange).coerceIn(1f, 3.5f)
+            scale = newScale
+            if (newScale > 1.02f) {
+                val maxPanX = (containerWidthPx * (newScale - 1f)) / 2f
+                val maxPanY = (containerHeightPx * (newScale - 1f)) / 2f
+                offset = Offset(
+                    x = (offset.x + panChange.x).coerceIn(-maxPanX, maxPanX),
+                    y = (offset.y + panChange.y).coerceIn(-maxPanY, maxPanY),
+                )
+            } else {
+                offset = Offset.Zero
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            userScrollEnabled = scale <= 1.05f,
+            contentPadding = PaddingValues(
+                top = 88.dp,
+                bottom = 112.dp,
+                start = 12.dp,
+                end = 12.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .transformable(
+                    state = transformState,
+                    lockRotationOnZoomPan = true,
+                )
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { onToggleControls() },
+                        onDoubleTap = {
+                            if (scale > 1.15f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.1f
+                            }
+                        },
+                    )
+                }
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+        ) {
+            items(
+                count = session.pageCount,
+                key = { pageIndex -> "${session.metadata.uri}_$pageIndex" },
+            ) { pageIndex ->
+                DocumentPageCard(
+                    session = session,
+                    pageIndex = pageIndex,
+                    targetWidthPx = renderWidthPx,
+                    colorFilter = pageColorFilter,
+                    watermarkConfig = watermarkConfig,
+                    isDarkSurface = state.readingMode == ReadingMode.DARK,
+                )
+            }
+        }
+
+        // Top Floating Reader Toolbar
+        AnimatedVisibility(
+            visible = state.showControls,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 6.dp,
+                shadowElevation = 8.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.widthIn(max = 760.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reader_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = session.metadata.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            FormatBadge(format = session.metadata.format)
+                            Text(
+                                text = stringResource(
+                                    R.string.pages_count_format,
+                                    session.pageCount,
+                                ).localizeDigits(language),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onShareCurrent,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = stringResource(R.string.action_share),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { onShowInfoDialog(true) },
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = stringResource(R.string.action_info),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom Floating Reader Dock
+        AnimatedVisibility(
+            visible = state.showControls,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 8.dp,
+                shadowElevation = 10.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.widthIn(max = 560.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(
+                        enabled = state.currentPage > 0,
+                        onClick = {
+                            val prev = (state.currentPage - 1).coerceAtLeast(0)
+                            coroutineScope.launch { listState.animateScrollToItem(prev) }
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = if (language == AppLanguage.PERSIAN) {
+                                Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                            } else {
+                                Icons.AutoMirrored.Rounded.KeyboardArrowLeft
+                            },
+                            contentDescription = null,
+                        )
+                    }
+
+                    Surface(
+                        onClick = { onShowJumpDialog(true) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.testTag("reader_page_pill"),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.page_progress_format,
+                                state.currentPage + 1,
+                                session.pageCount,
+                            ).localizeDigits(language),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+
+                    IconButton(
+                        enabled = state.currentPage < session.pageCount - 1,
+                        onClick = {
+                            val next = (state.currentPage + 1).coerceAtMost(session.pageCount - 1)
+                            coroutineScope.launch { listState.animateScrollToItem(next) }
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = if (language == AppLanguage.PERSIAN) {
+                                Icons.AutoMirrored.Rounded.KeyboardArrowLeft
+                            } else {
+                                Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                            },
+                            contentDescription = null,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { onShowWatermarkDialog(true) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reader_watermark_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BrandingWatermark,
+                            contentDescription = stringResource(R.string.watermark_title),
+                            tint = if (watermarkConfig.enabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onCycleReadingMode,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reader_theme_toggle"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Contrast,
+                            contentDescription = when (state.readingMode) {
+                                ReadingMode.LIGHT -> stringResource(R.string.reader_mode_light)
+                                ReadingMode.SEPIA -> stringResource(R.string.reader_mode_sepia)
+                                ReadingMode.DARK -> stringResource(R.string.reader_mode_dark)
+                            },
+                        )
+                    }
+
+                    if (scale > 1.05f) {
+                        IconButton(
+                            onClick = {
+                                scale = 1f
+                                offset = Offset.Zero
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ZoomOutMap,
+                                contentDescription = stringResource(R.string.reader_zoom_reset),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 86.dp),
+        )
+    }
+
+    if (state.showJumpDialog) {
+        JumpToPageDialog(
+            currentPage = state.currentPage,
+            pageCount = session.pageCount,
+            language = language,
+            onDismiss = { onShowJumpDialog(false) },
+            onJump = { targetIndex ->
+                onShowJumpDialog(false)
+                coroutineScope.launch {
+                    listState.scrollToItem(targetIndex)
+                }
+            },
+        )
+    }
+
+    if (state.showInfoDialog) {
+        DocumentInfoDialog(
+            session = session,
+            language = language,
+            onDismiss = { onShowInfoDialog(false) },
+        )
+    }
+
+    if (state.showWatermarkDialog) {
+        val baseName = session.metadata.displayName.substringBeforeLast('.')
+        val suggestedName = "${baseName}_watermarked.pdf"
+        WatermarkSettingsDialog(
+            config = watermarkConfig,
+            language = language,
+            canExportPdf = true,
+            isExporting = state.exportStatus == ExportStatus.EXPORTING,
+            onConfigChange = onUpdateWatermarkConfig,
+            onExportPdfClick = { onRequestExportWatermarkedPdf(suggestedName) },
+            onDismiss = { onShowWatermarkDialog(false) },
+        )
+    }
+}
+
+@Composable
+private fun DocumentPageCard(
+    session: DocumentSession,
+    pageIndex: Int,
+    targetWidthPx: Int,
+    colorFilter: ColorFilter?,
+    watermarkConfig: WatermarkConfig,
+    isDarkSurface: Boolean,
+) {
+    val aspectRatio by produceState(initialValue = 0.707f, session, pageIndex) {
+        value = session.getPageAspectRatio(pageIndex)
+    }
+    val renderedBitmap by produceState<Bitmap?>(initialValue = null, session, pageIndex, targetWidthPx) {
+        value = session.renderPage(pageIndex, targetWidthPx)
+    }
+
+    Card(
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 820.dp)
+            .aspectRatio(aspectRatio.coerceIn(0.35f, 2.5f)),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            val bmp = renderedBitmap
+            if (bmp != null && !bmp.isRecycled) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = stringResource(R.string.cd_page_image, pageIndex + 1),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = colorFilter,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.5.dp,
+                    )
+                }
+            }
+
+            WatermarkOverlay(
+                config = watermarkConfig,
+                isDarkSurface = isDarkSurface,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun JumpToPageDialog(
+    currentPage: Int,
+    pageCount: Int,
+    language: AppLanguage,
+    onDismiss: () -> Unit,
+    onJump: (Int) -> Unit,
+) {
+    var selectedPage by remember(currentPage) { mutableIntStateOf(currentPage + 1) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.reader_jump_page),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(
+                        R.string.page_progress_format,
+                        selectedPage,
+                        pageCount,
+                    ).localizeDigits(language),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (pageCount > 1) {
+                    Slider(
+                        value = selectedPage.toFloat(),
+                        onValueChange = { selectedPage = it.roundToInt().coerceIn(1, pageCount) },
+                        valueRange = 1f..pageCount.toFloat(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onJump((selectedPage - 1).coerceIn(0, pageCount - 1)) }) {
+                Text(stringResource(R.string.reader_jump_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.reader_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun DocumentInfoDialog(
+    session: DocumentSession,
+    language: AppLanguage,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.action_info),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                InfoRow(
+                    label = stringResource(R.string.info_file_name),
+                    value = session.metadata.displayName,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.info_format),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FormatBadge(format = session.metadata.format)
+                }
+                if (session.isZipSpdfContainer) {
+                    Text(
+                        text = stringResource(R.string.spdf_container_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+                InfoRow(
+                    label = stringResource(R.string.info_pages),
+                    value = stringResource(R.string.pages_count_format, session.pageCount).localizeDigits(language),
+                )
+                InfoRow(
+                    label = stringResource(R.string.info_size),
+                    value = formatFileSizeLocalized(session.metadata.fileSizeBytes, language),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_back))
+            }
+        },
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun ReaderLoadingView(
+    displayName: String?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+                .minimumInteractiveComponentSize(),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.action_back),
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp),
+        ) {
+            CircularProgressIndicator()
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.reader_loading),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (!displayName.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderErrorView(
+    error: DocumentError,
+    onBack: () -> Unit,
+    onPickAnotherFile: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val messageRes = when (error) {
+        DocumentError.UNSUPPORTED_FORMAT -> R.string.error_unsupported_extension
+        DocumentError.PASSWORD_PROTECTED -> R.string.error_password_protected
+        DocumentError.CORRUPT_OR_UNREADABLE -> R.string.error_open_failed
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.widthIn(max = 460.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(48.dp),
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = stringResource(messageRes),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize(),
+                    ) {
+                        Text(stringResource(R.string.action_back))
+                    }
+                    Button(
+                        onClick = onPickAnotherFile,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_pick_another))
+                    }
+                }
+            }
+        }
+    }
+}
