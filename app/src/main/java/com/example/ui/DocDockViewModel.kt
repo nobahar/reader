@@ -50,6 +50,12 @@ enum class ExportStatus {
 sealed interface ReaderState {
     data object Closed : ReaderState
     data class Loading(val displayName: String? = null) : ReaderState
+    data class PasswordPrompt(
+        val uri: Uri,
+        val displayName: String,
+        val isWrongPassword: Boolean = false,
+    ) : ReaderState
+
     data class Open(
         val session: DocumentSession,
         val currentPage: Int = 0,
@@ -59,6 +65,7 @@ sealed interface ReaderState {
         val showInfoDialog: Boolean = false,
         val showJumpDialog: Boolean = false,
         val showWatermarkDialog: Boolean = false,
+        val showExportSpdfDialog: Boolean = false,
         val exportStatus: ExportStatus = ExportStatus.IDLE,
     ) : ReaderState
 
@@ -70,6 +77,7 @@ sealed interface ReaderState {
 
 data class DocDockUiState(
     val language: AppLanguage = AppLanguage.ENGLISH,
+    val antiScreenshotEnabled: Boolean = true,
     val watermarkConfig: WatermarkConfig = WatermarkConfig(),
     val showHomeWatermarkDialog: Boolean = false,
     val allDocuments: List<RecentDocumentEntity> = emptyList(),
@@ -83,6 +91,7 @@ data class DocDockUiState(
 
 private data class SettingsState(
     val language: AppLanguage,
+    val antiScreenshotEnabled: Boolean,
     val watermarkConfig: WatermarkConfig,
     val showHomeWatermarkDialog: Boolean,
 )
@@ -101,6 +110,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
     private val watermarkExporter = WatermarkExporter(application)
 
     private val language = MutableStateFlow(appPreferences.loadLanguage())
+    private val antiScreenshotEnabled = MutableStateFlow(appPreferences.loadAntiScreenshotEnabled())
     private val watermarkConfig = MutableStateFlow(appPreferences.loadWatermarkConfig())
     private val showHomeWatermarkDialog = MutableStateFlow(false)
 
@@ -110,13 +120,15 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
     private val readerState = MutableStateFlow<ReaderState>(ReaderState.Closed)
 
     private var activeSession: DocumentSession? = null
+    private var pendingExportPassword: String? = null
 
     private val settingsFlow = combine(
         language,
+        antiScreenshotEnabled,
         watermarkConfig,
         showHomeWatermarkDialog,
-    ) { lang, wm, showDialog ->
-        SettingsState(lang, wm, showDialog)
+    ) { lang, antiShot, wm, showDialog ->
+        SettingsState(lang, antiShot, wm, showDialog)
     }
 
     private val filterFlow = combine(
@@ -152,6 +164,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         }
         DocDockUiState(
             language = settings.language,
+            antiScreenshotEnabled = settings.antiScreenshotEnabled,
             watermarkConfig = settings.watermarkConfig,
             showHomeWatermarkDialog = settings.showHomeWatermarkDialog,
             allDocuments = docs,
@@ -167,6 +180,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DocDockUiState(
             language = appPreferences.loadLanguage(),
+            antiScreenshotEnabled = appPreferences.loadAntiScreenshotEnabled(),
             watermarkConfig = appPreferences.loadWatermarkConfig(),
         ),
     )
@@ -179,6 +193,12 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         }
         language.value = next
         appPreferences.saveLanguage(next)
+    }
+
+    fun toggleAntiScreenshot() {
+        val next = !antiScreenshotEnabled.value
+        antiScreenshotEnabled.value = next
+        appPreferences.saveAntiScreenshotEnabled(next)
     }
 
     fun updateWatermarkConfig(config: WatermarkConfig) {
@@ -202,7 +222,12 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         searchQuery.value = query
     }
 
-    fun openDocument(uri: Uri, takePersistablePermission: Boolean = true, fallbackTitle: String? = null) {
+    fun openDocument(
+        uri: Uri,
+        takePersistablePermission: Boolean = true,
+        fallbackTitle: String? = null,
+        password: String? = null,
+    ) {
         viewModelScope.launch {
             if (takePersistablePermission) {
                 runCatching {
@@ -216,7 +241,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
             closeActiveSession()
             readerState.value = ReaderState.Loading(displayName = fallbackTitle)
 
-            when (val result = documentEngine.openUri(uri)) {
+            when (val result = documentEngine.openUri(uri, password)) {
                 is OpenDocumentResult.Success -> {
                     val session = result.session
                     activeSession = session
@@ -242,6 +267,14 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
 
+                is OpenDocumentResult.PasswordRequired -> {
+                    readerState.value = ReaderState.PasswordPrompt(
+                        uri = result.uri,
+                        displayName = result.displayName,
+                        isWrongPassword = result.isWrongPassword,
+                    )
+                }
+
                 is OpenDocumentResult.Failure -> {
                     readerState.value = ReaderState.Error(
                         error = result.error,
@@ -254,6 +287,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeReader() {
         closeActiveSession()
+        pendingExportPassword = null
         readerState.value = ReaderState.Closed
     }
 
@@ -313,22 +347,43 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun exportWatermarkedPdf(targetUri: Uri) {
+    fun setExportSpdfDialogVisible(visible: Boolean) {
+        readerState.update { state ->
+            if (state is ReaderState.Open) state.copy(showExportSpdfDialog = visible) else state
+        }
+    }
+
+    fun setPendingExportPassword(password: String?) {
+        pendingExportPassword = password?.takeIf { it.isNotEmpty() }
+    }
+
+    fun exportEncryptedSpdf(targetUri: Uri) {
         val openState = readerState.value as? ReaderState.Open ?: return
+        val passwordToUse = pendingExportPassword
+        pendingExportPassword = null
+
         viewModelScope.launch {
             readerState.update { state ->
-                if (state is ReaderState.Open) state.copy(exportStatus = ExportStatus.EXPORTING) else state
+                if (state is ReaderState.Open) {
+                    state.copy(
+                        exportStatus = ExportStatus.EXPORTING,
+                        showExportSpdfDialog = false,
+                        showWatermarkDialog = false,
+                    )
+                } else {
+                    state
+                }
             }
-            val success = watermarkExporter.exportWatermarkedPdf(
+            val success = watermarkExporter.exportEncryptedSpdf(
                 session = openState.session,
                 targetUri = targetUri,
                 watermark = watermarkConfig.value,
+                password = passwordToUse,
             )
             readerState.update { state ->
                 if (state is ReaderState.Open) {
                     state.copy(
                         exportStatus = if (success) ExportStatus.SUCCESS else ExportStatus.FAILED,
-                        showWatermarkDialog = if (success) false else state.showWatermarkDialog,
                     )
                 } else {
                     state

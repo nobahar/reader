@@ -20,6 +20,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.zip.ZipInputStream
+import javax.crypto.AEADBadTagException
 
 enum class DocumentFormat(val badge: String) {
     PDF("PDF"),
@@ -43,6 +44,7 @@ interface DocumentSession : Closeable {
     val metadata: DocumentMetadata
     val pageCount: Int
     val isZipSpdfContainer: Boolean
+    val isEncryptedSpdf: Boolean
 
     suspend fun getPageAspectRatio(pageIndex: Int): Float
     suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap?
@@ -50,6 +52,11 @@ interface DocumentSession : Closeable {
 
 sealed interface OpenDocumentResult {
     data class Success(val session: DocumentSession) : OpenDocumentResult
+    data class PasswordRequired(
+        val uri: Uri,
+        val displayName: String,
+        val isWrongPassword: Boolean = false,
+    ) : OpenDocumentResult
     data class Failure(val error: DocumentError) : OpenDocumentResult
 }
 
@@ -58,7 +65,7 @@ class DocumentEngine(private val context: Context) {
     private val sessionDir: File
         get() = File(context.cacheDir, "active_document").apply { mkdirs() }
 
-    suspend fun openUri(uri: Uri): OpenDocumentResult = withContext(Dispatchers.IO) {
+    suspend fun openUri(uri: Uri, password: String? = null): OpenDocumentResult = withContext(Dispatchers.IO) {
         try {
             val resolver = context.contentResolver
             val queriedMeta = queryUriMetadata(uri)
@@ -74,7 +81,6 @@ class DocumentEngine(private val context: Context) {
                 else -> null
             }
 
-            // Prepare clean cache folder for this document
             sessionDir.listFiles()?.forEach { it.deleteRecursively() }
             val rawFile = File(sessionDir, "source.bin")
             resolver.openInputStream(uri)?.use { input ->
@@ -90,6 +96,51 @@ class DocumentEngine(private val context: Context) {
 
             val headerBytes = ByteArray(minOf(4096, rawFile.length().toInt()))
             FileInputStream(rawFile).use { it.read(headerBytes) }
+
+            // 1. Check for AES-256 encrypted SPDF1 container first
+            val spdfMode = SpdfCrypto.inspectMode(headerBytes)
+            if (spdfMode != SpdfCrypto.HeaderMode.NONE) {
+                if (spdfMode == SpdfCrypto.HeaderMode.CUSTOM_PASSWORD && password.isNullOrEmpty()) {
+                    return@withContext OpenDocumentResult.PasswordRequired(
+                        uri = uri,
+                        displayName = rawName,
+                        isWrongPassword = false,
+                    )
+                }
+
+                val decryptedPdf = File(sessionDir, "decrypted.pdf")
+                try {
+                    SpdfCrypto.decryptFileToFile(
+                        encryptedFile = rawFile,
+                        outputPdfFile = decryptedPdf,
+                        password = password,
+                    )
+                } catch (badTag: AEADBadTagException) {
+                    return@withContext if (spdfMode == SpdfCrypto.HeaderMode.CUSTOM_PASSWORD) {
+                        OpenDocumentResult.PasswordRequired(
+                            uri = uri,
+                            displayName = rawName,
+                            isWrongPassword = true,
+                        )
+                    } else {
+                        OpenDocumentResult.Failure(DocumentError.CORRUPT_OR_UNREADABLE)
+                    }
+                }
+                rawFile.delete()
+
+                val metadata = DocumentMetadata(
+                    uri = uri,
+                    displayName = rawName,
+                    format = DocumentFormat.SPDF,
+                    fileSizeBytes = actualSize,
+                )
+                return@withContext openPdfRenderer(
+                    pdfFile = decryptedPdf,
+                    metadata = metadata,
+                    isZipSpdfContainer = false,
+                    isEncryptedSpdf = true,
+                )
+            }
 
             val pdfOffset = findPdfHeaderOffset(headerBytes)
             val isZip = headerBytes.size >= 4 &&
@@ -111,7 +162,7 @@ class DocumentEngine(private val context: Context) {
                 fileSizeBytes = actualSize,
             )
 
-            // 1. Direct PDF or PDF-with-preamble (common for .pdf and .spdf files)
+            // 2. Direct PDF or PDF-with-preamble (.pdf and unencrypted .spdf files)
             if (pdfOffset >= 0) {
                 val pdfFile = if (pdfOffset == 0) {
                     val renamed = File(sessionDir, "document.pdf")
@@ -135,10 +186,11 @@ class DocumentEngine(private val context: Context) {
                     pdfFile = pdfFile,
                     metadata = metadata,
                     isZipSpdfContainer = false,
+                    isEncryptedSpdf = false,
                 )
             }
 
-            // 2. ZIP-based .spdf container (extract embedded PDF or page images)
+            // 3. ZIP-based .spdf container (extract embedded PDF or page images)
             if (isZip) {
                 val extractDir = File(sessionDir, "spdf_extracted").apply { mkdirs() }
                 var embeddedPdf: File? = null
@@ -150,7 +202,7 @@ class DocumentEngine(private val context: Context) {
                         if (!entry.isDirectory) {
                             val safeName = File(entry.name).name
                             val lowerEntry = safeName.lowercase(Locale.ROOT)
-                            val target = File(extractDir, "${imagePages.size}_${safeName}")
+                            val target = File(extractDir, "${imagePages.size}_$safeName")
                             if (lowerEntry.endsWith(".pdf") && embeddedPdf == null) {
                                 val pdfOut = File(sessionDir, "extracted.pdf")
                                 FileOutputStream(pdfOut).use { out -> zip.copyTo(out) }
@@ -177,6 +229,7 @@ class DocumentEngine(private val context: Context) {
                         pdfFile = pdfInside,
                         metadata = metadata,
                         isZipSpdfContainer = true,
+                        isEncryptedSpdf = false,
                     )
                 }
 
@@ -206,6 +259,7 @@ class DocumentEngine(private val context: Context) {
         pdfFile: File,
         metadata: DocumentMetadata,
         isZipSpdfContainer: Boolean,
+        isEncryptedSpdf: Boolean,
     ): OpenDocumentResult {
         return try {
             val descriptor = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -221,6 +275,7 @@ class DocumentEngine(private val context: Context) {
                         descriptor = descriptor,
                         renderer = renderer,
                         isZipSpdfContainer = isZipSpdfContainer,
+                        isEncryptedSpdf = isEncryptedSpdf,
                     )
                 )
             }
@@ -296,6 +351,7 @@ private class PdfRendererSession(
     private val descriptor: ParcelFileDescriptor,
     private val renderer: PdfRenderer,
     override val isZipSpdfContainer: Boolean,
+    override val isEncryptedSpdf: Boolean,
 ) : DocumentSession {
 
     override val pageCount: Int = renderer.pageCount
@@ -376,6 +432,7 @@ private class ImagePagesSession(
 
     override val pageCount: Int = pageFiles.size
     override val isZipSpdfContainer: Boolean = true
+    override val isEncryptedSpdf: Boolean = false
     private val aspectRatios = FloatArray(pageCount) { -1f }
 
     private val bitmapCache = object : LruCache<Int, Bitmap>(

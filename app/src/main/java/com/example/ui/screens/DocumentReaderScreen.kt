@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -39,10 +40,15 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,6 +91,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -99,6 +108,7 @@ import com.example.ui.components.WatermarkOverlay
 import com.example.ui.components.WatermarkSettingsDialog
 import com.example.ui.components.formatFileSizeLocalized
 import com.example.ui.components.localizeDigits
+import com.example.ui.theme.SpdfEmerald
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -106,17 +116,20 @@ import kotlin.math.roundToInt
 fun DocumentReaderScreen(
     readerState: ReaderState,
     language: AppLanguage,
+    antiScreenshotEnabled: Boolean,
     watermarkConfig: WatermarkConfig,
     onClose: () -> Unit,
     onPickAnotherFile: () -> Unit,
+    onUnlockSpdfWithPassword: (Uri, String) -> Unit,
     onPageVisible: (Int) -> Unit,
     onToggleControls: () -> Unit,
     onCycleReadingMode: () -> Unit,
     onShowInfoDialog: (Boolean) -> Unit,
     onShowJumpDialog: (Boolean) -> Unit,
     onShowWatermarkDialog: (Boolean) -> Unit,
+    onShowExportSpdfDialog: (Boolean) -> Unit,
     onUpdateWatermarkConfig: (WatermarkConfig) -> Unit,
-    onRequestExportWatermarkedPdf: (String) -> Unit,
+    onConfirmExportEncryptedSpdf: (optionalPassword: String?, suggestedFileName: String) -> Unit,
     onClearExportStatus: () -> Unit,
     onShareCurrent: () -> Unit,
     modifier: Modifier = Modifier,
@@ -135,6 +148,16 @@ fun DocumentReaderScreen(
             )
         }
 
+        is ReaderState.PasswordPrompt -> {
+            SpdfPasswordPromptView(
+                displayName = readerState.displayName,
+                isWrongPassword = readerState.isWrongPassword,
+                onUnlock = { password -> onUnlockSpdfWithPassword(readerState.uri, password) },
+                onBack = onClose,
+                modifier = modifier,
+            )
+        }
+
         is ReaderState.Error -> {
             ReaderErrorView(
                 error = readerState.error,
@@ -148,6 +171,7 @@ fun DocumentReaderScreen(
             ReaderOpenContent(
                 state = readerState,
                 language = language,
+                antiScreenshotEnabled = antiScreenshotEnabled || readerState.session.isEncryptedSpdf,
                 watermarkConfig = watermarkConfig,
                 onClose = onClose,
                 onPageVisible = onPageVisible,
@@ -156,8 +180,9 @@ fun DocumentReaderScreen(
                 onShowInfoDialog = onShowInfoDialog,
                 onShowJumpDialog = onShowJumpDialog,
                 onShowWatermarkDialog = onShowWatermarkDialog,
+                onShowExportSpdfDialog = onShowExportSpdfDialog,
                 onUpdateWatermarkConfig = onUpdateWatermarkConfig,
-                onRequestExportWatermarkedPdf = onRequestExportWatermarkedPdf,
+                onConfirmExportEncryptedSpdf = onConfirmExportEncryptedSpdf,
                 onClearExportStatus = onClearExportStatus,
                 onShareCurrent = onShareCurrent,
                 modifier = modifier,
@@ -170,6 +195,7 @@ fun DocumentReaderScreen(
 private fun ReaderOpenContent(
     state: ReaderState.Open,
     language: AppLanguage,
+    antiScreenshotEnabled: Boolean,
     watermarkConfig: WatermarkConfig,
     onClose: () -> Unit,
     onPageVisible: (Int) -> Unit,
@@ -178,8 +204,9 @@ private fun ReaderOpenContent(
     onShowInfoDialog: (Boolean) -> Unit,
     onShowJumpDialog: (Boolean) -> Unit,
     onShowWatermarkDialog: (Boolean) -> Unit,
+    onShowExportSpdfDialog: (Boolean) -> Unit,
     onUpdateWatermarkConfig: (WatermarkConfig) -> Unit,
-    onRequestExportWatermarkedPdf: (String) -> Unit,
+    onConfirmExportEncryptedSpdf: (optionalPassword: String?, suggestedFileName: String) -> Unit,
     onClearExportStatus: () -> Unit,
     onShareCurrent: () -> Unit,
     modifier: Modifier = Modifier,
@@ -189,8 +216,8 @@ private fun ReaderOpenContent(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val exportSuccessText = stringResource(R.string.watermark_export_success)
-    val exportFailedText = stringResource(R.string.watermark_export_failed)
+    val exportSuccessText = stringResource(R.string.spdf_export_success)
+    val exportFailedText = stringResource(R.string.spdf_export_failed)
 
     LaunchedEffect(state.exportStatus) {
         when (state.exportStatus) {
@@ -377,6 +404,14 @@ private fun ReaderOpenContent(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             FormatBadge(format = session.metadata.format)
+                            if (antiScreenshotEnabled) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = stringResource(R.string.anti_screenshot_badge_on),
+                                    tint = SpdfEmerald,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
                             Text(
                                 text = stringResource(
                                     R.string.pages_count_format,
@@ -384,6 +419,27 @@ private fun ReaderOpenContent(
                                 ).localizeDigits(language),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        enabled = state.exportStatus != ExportStatus.EXPORTING,
+                        onClick = { onShowExportSpdfDialog(true) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reader_download_spdf_button"),
+                    ) {
+                        if (state.exportStatus == ExportStatus.EXPORTING) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = stringResource(R.string.action_download_spdf),
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -573,17 +629,218 @@ private fun ReaderOpenContent(
     }
 
     if (state.showWatermarkDialog) {
-        val baseName = session.metadata.displayName.substringBeforeLast('.')
-        val suggestedName = "${baseName}_watermarked.pdf"
         WatermarkSettingsDialog(
             config = watermarkConfig,
             language = language,
-            canExportPdf = true,
+            canExportSpdf = true,
             isExporting = state.exportStatus == ExportStatus.EXPORTING,
             onConfigChange = onUpdateWatermarkConfig,
-            onExportPdfClick = { onRequestExportWatermarkedPdf(suggestedName) },
+            onExportSpdfClick = {
+                onShowWatermarkDialog(false)
+                onShowExportSpdfDialog(true)
+            },
             onDismiss = { onShowWatermarkDialog(false) },
         )
+    }
+
+    if (state.showExportSpdfDialog) {
+        val baseName = session.metadata.displayName.substringBeforeLast('.')
+        val suggestedName = "${baseName}_protected.spdf"
+        ExportEncryptedSpdfDialog(
+            suggestedFileName = suggestedName,
+            onConfirmDownload = { password ->
+                onConfirmExportEncryptedSpdf(password, suggestedName)
+            },
+            onDismiss = { onShowExportSpdfDialog(false) },
+        )
+    }
+}
+
+@Composable
+private fun ExportEncryptedSpdfDialog(
+    suggestedFileName: String,
+    onConfirmDownload: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.spdf_export_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.spdf_export_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.spdf_password_optional_label)) },
+                    supportingText = { Text(stringResource(R.string.spdf_password_optional_hint)) },
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("export_spdf_password_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirmDownload(password.takeIf { it.isNotEmpty() }) },
+                modifier = Modifier.testTag("confirm_export_spdf_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.spdf_export_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.reader_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun SpdfPasswordPromptView(
+    displayName: String,
+    isWrongPassword: Boolean,
+    onUnlock: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.widthIn(max = 460.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = SpdfEmerald,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.spdf_unlock_title),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.spdf_unlock_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.spdf_password_label)) },
+                    isError = isWrongPassword,
+                    supportingText = if (isWrongPassword) {
+                        { Text(stringResource(R.string.spdf_wrong_password)) }
+                    } else null,
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("unlock_spdf_password_input"),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize(),
+                    ) {
+                        Text(stringResource(R.string.reader_cancel))
+                    }
+                    Button(
+                        enabled = password.isNotEmpty(),
+                        onClick = { onUnlock(password) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("unlock_spdf_button"),
+                    ) {
+                        Text(stringResource(R.string.spdf_unlock_button))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -725,7 +982,13 @@ private fun DocumentInfoDialog(
                     )
                     FormatBadge(format = session.metadata.format)
                 }
-                if (session.isZipSpdfContainer) {
+                if (session.isEncryptedSpdf) {
+                    Text(
+                        text = stringResource(R.string.spdf_aes_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SpdfEmerald,
+                    )
+                } else if (session.isZipSpdfContainer) {
                     Text(
                         text = stringResource(R.string.spdf_container_note),
                         style = MaterialTheme.typography.labelSmall,

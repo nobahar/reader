@@ -43,10 +43,10 @@ import kotlin.math.roundToInt
 fun WatermarkSettingsDialog(
     config: WatermarkConfig,
     language: AppLanguage,
-    canExportPdf: Boolean,
+    canExportSpdf: Boolean,
     isExporting: Boolean,
     onConfigChange: (WatermarkConfig) -> Unit,
-    onExportPdfClick: () -> Unit,
+    onExportSpdfClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -149,15 +149,15 @@ fun WatermarkSettingsDialog(
                     }
                 }
 
-                if (canExportPdf) {
+                if (canExportSpdf) {
                     OutlinedButton(
                         enabled = !isExporting,
-                        onClick = onExportPdfClick,
+                        onClick = onExportSpdfClick,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .testTag("export_watermarked_pdf_button"),
+                            .testTag("export_encrypted_spdf_button"),
                     ) {
                         if (isExporting) {
                             CircularProgressIndicator(
@@ -165,7 +165,7 @@ fun WatermarkSettingsDialog(
                                 strokeWidth = 2.dp,
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.watermark_exporting))
+                            Text(stringResource(R.string.spdf_exporting))
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Download,
@@ -173,7 +173,7 @@ fun WatermarkSettingsDialog(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.watermark_export_pdf))
+                            Text(stringResource(R.string.action_download_spdf))
                         }
                     }
                 }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -18,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -51,6 +53,17 @@ class MainActivity : ComponentActivity() {
             val baseContext = LocalContext.current
             val baseConfig = LocalConfiguration.current
 
+            val isEncryptedSpdfOpen = (uiState.readerState as? ReaderState.Open)?.session?.isEncryptedSpdf == true
+            val shouldBlockScreenshots = uiState.antiScreenshotEnabled || isEncryptedSpdfOpen
+
+            LaunchedEffect(shouldBlockScreenshots) {
+                if (shouldBlockScreenshots) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
             val localizedContext = remember(uiState.language, baseConfig) {
                 createLocalizedContext(baseContext, baseConfig, uiState.language)
             }
@@ -69,11 +82,13 @@ class MainActivity : ComponentActivity() {
                 },
             )
 
-            val exportPdfLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.CreateDocument("application/pdf"),
+            val exportSpdfLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("*/*"),
                 onResult = { targetUri ->
                     if (targetUri != null) {
-                        viewModel.exportWatermarkedPdf(targetUri)
+                        viewModel.exportEncryptedSpdf(targetUri)
+                    } else {
+                        viewModel.setPendingExportPassword(null)
                     }
                 },
             )
@@ -105,18 +120,28 @@ class MainActivity : ComponentActivity() {
                                 DocumentReaderScreen(
                                     readerState = uiState.readerState,
                                     language = uiState.language,
+                                    antiScreenshotEnabled = uiState.antiScreenshotEnabled,
                                     watermarkConfig = uiState.watermarkConfig,
                                     onClose = { viewModel.closeReader() },
                                     onPickAnotherFile = launchFilePicker,
+                                    onUnlockSpdfWithPassword = { uri, password ->
+                                        viewModel.openDocument(
+                                            uri = uri,
+                                            takePersistablePermission = false,
+                                            password = password,
+                                        )
+                                    },
                                     onPageVisible = { viewModel.onPageVisible(it) },
                                     onToggleControls = { viewModel.toggleControls() },
                                     onCycleReadingMode = { viewModel.cycleReadingMode() },
                                     onShowInfoDialog = { viewModel.setInfoDialogVisible(it) },
                                     onShowJumpDialog = { viewModel.setJumpDialogVisible(it) },
                                     onShowWatermarkDialog = { viewModel.setReaderWatermarkDialogVisible(it) },
+                                    onShowExportSpdfDialog = { viewModel.setExportSpdfDialogVisible(it) },
                                     onUpdateWatermarkConfig = { viewModel.updateWatermarkConfig(it) },
-                                    onRequestExportWatermarkedPdf = { suggestedName ->
-                                        exportPdfLauncher.launch(suggestedName)
+                                    onConfirmExportEncryptedSpdf = { password, suggestedName ->
+                                        viewModel.setPendingExportPassword(password)
+                                        exportSpdfLauncher.launch(suggestedName)
                                     },
                                     onClearExportStatus = { viewModel.clearExportStatus() },
                                     onShareCurrent = {
@@ -152,6 +177,7 @@ class MainActivity : ComponentActivity() {
                                     onSelectFormatFilter = { filter -> viewModel.setFormatFilter(filter) },
                                     onSearchQueryChange = { query -> viewModel.updateSearchQuery(query) },
                                     onToggleLanguage = { viewModel.toggleLanguage() },
+                                    onToggleAntiScreenshot = { viewModel.toggleAntiScreenshot() },
                                     onOpenWatermarkDialog = { viewModel.setHomeWatermarkDialogVisible(true) },
                                     onCloseWatermarkDialog = { viewModel.setHomeWatermarkDialogVisible(false) },
                                     onUpdateWatermarkConfig = { viewModel.updateWatermarkConfig(it) },

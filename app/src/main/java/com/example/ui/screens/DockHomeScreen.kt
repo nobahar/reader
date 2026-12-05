@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,9 +40,11 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -55,6 +59,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -62,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +99,7 @@ import com.example.ui.theme.PdfCrimson
 import com.example.ui.theme.PdfCrimsonContainer
 import com.example.ui.theme.SpdfEmerald
 import com.example.ui.theme.SpdfEmeraldContainer
+import kotlinx.coroutines.launch
 
 @Composable
 fun DockHomeScreen(
@@ -105,11 +113,17 @@ fun DockHomeScreen(
     onSelectFormatFilter: (FormatFilter) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleLanguage: () -> Unit,
+    onToggleAntiScreenshot: () -> Unit,
     onOpenWatermarkDialog: () -> Unit,
     onCloseWatermarkDialog: () -> Unit,
     onUpdateWatermarkConfig: (WatermarkConfig) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val antiShotEnabledMsg = stringResource(R.string.anti_screenshot_enabled_msg)
+    val antiShotDisabledMsg = stringResource(R.string.anti_screenshot_disabled_msg)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -132,8 +146,19 @@ fun DockHomeScreen(
         ) {
             EditorialHeader(
                 language = uiState.language,
+                antiScreenshotEnabled = uiState.antiScreenshotEnabled,
                 watermarkEnabled = uiState.watermarkConfig.enabled,
                 onToggleLanguage = onToggleLanguage,
+                onToggleAntiScreenshot = {
+                    val willEnable = !uiState.antiScreenshotEnabled
+                    onToggleAntiScreenshot()
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            if (willEnable) antiShotEnabledMsg else antiShotDisabledMsg
+                        )
+                    }
+                },
                 onOpenWatermarkDialog = onOpenWatermarkDialog,
             )
 
@@ -147,6 +172,7 @@ fun DockHomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     EmptyDockHeroCard(
+                        antiScreenshotEnabled = uiState.antiScreenshotEnabled,
                         watermarkEnabled = uiState.watermarkConfig.enabled,
                         onPickFileClick = onPickFileClick,
                     )
@@ -222,6 +248,14 @@ fun DockHomeScreen(
             }
         }
 
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 88.dp),
+        )
+
         FloatingDocumentDock(
             activeTab = uiState.dockTab,
             onSelectTab = onSelectDockTab,
@@ -237,10 +271,10 @@ fun DockHomeScreen(
         WatermarkSettingsDialog(
             config = uiState.watermarkConfig,
             language = uiState.language,
-            canExportPdf = false,
+            canExportSpdf = false,
             isExporting = false,
             onConfigChange = onUpdateWatermarkConfig,
-            onExportPdfClick = {},
+            onExportSpdfClick = {},
             onDismiss = onCloseWatermarkDialog,
         )
     }
@@ -249,14 +283,16 @@ fun DockHomeScreen(
 @Composable
 private fun EditorialHeader(
     language: AppLanguage,
+    antiScreenshotEnabled: Boolean,
     watermarkEnabled: Boolean,
     onToggleLanguage: () -> Unit,
+    onToggleAntiScreenshot: () -> Unit,
     onOpenWatermarkDialog: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -268,7 +304,7 @@ private fun EditorialHeader(
                 shape = RoundedCornerShape(14.dp),
                 color = Color.White,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(46.dp),
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_sayan_logo),
@@ -279,11 +315,11 @@ private fun EditorialHeader(
                         .padding(6.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -302,6 +338,32 @@ private fun EditorialHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Surface(
+                onClick = onToggleAntiScreenshot,
+                shape = RoundedCornerShape(14.dp),
+                color = if (antiScreenshotEnabled) {
+                    SpdfEmeraldContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_anti_screenshot_button"),
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (antiScreenshotEnabled) Icons.Rounded.VerifiedUser else Icons.Rounded.Security,
+                        contentDescription = stringResource(R.string.anti_screenshot_cd),
+                        tint = if (antiScreenshotEnabled) SpdfEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
             Surface(
                 onClick = onOpenWatermarkDialog,
                 shape = RoundedCornerShape(14.dp),
@@ -344,7 +406,7 @@ private fun EditorialHeader(
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Language,
@@ -367,8 +429,10 @@ private fun EditorialHeader(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyDockHeroCard(
+    antiScreenshotEnabled: Boolean,
     watermarkEnabled: Boolean,
     onPickFileClick: () -> Unit,
 ) {
@@ -389,18 +453,32 @@ private fun EmptyDockHeroCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(185.dp)
+                    .height(180.dp)
                     .clip(RoundedCornerShape(20.dp)),
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 FormatBadge(format = DocumentFormat.PDF)
                 FormatBadge(format = DocumentFormat.SPDF)
+                if (antiScreenshotEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SpdfEmeraldContainer)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.anti_screenshot_badge_on),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SpdfEmerald,
+                        )
+                    }
+                }
                 if (watermarkEnabled) {
                     Box(
                         modifier = Modifier

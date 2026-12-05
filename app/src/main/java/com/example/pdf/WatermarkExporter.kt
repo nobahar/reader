@@ -14,15 +14,33 @@ import android.net.Uri
 import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 class WatermarkExporter(private val context: Context) {
 
-    suspend fun exportWatermarkedPdf(
+    suspend fun exportEncryptedSpdf(
         session: DocumentSession,
         targetUri: Uri,
         watermark: WatermarkConfig,
+        password: String?,
     ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val pdfBytes = buildPdfBytes(session, watermark) ?: return@withContext false
+            val encryptedBytes = SpdfCrypto.encryptPdfBytes(pdfBytes, password)
+            context.contentResolver.openOutputStream(targetUri)?.use { outputStream ->
+                outputStream.write(encryptedBytes)
+            } ?: return@withContext false
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private suspend fun buildPdfBytes(
+        session: DocumentSession,
+        watermark: WatermarkConfig,
+    ): ByteArray? {
         val pdfDocument = PdfDocument()
         val logoBitmap: Bitmap? = if (watermark.enabled && watermark.includeLogo) {
             BitmapFactory.decodeResource(context.resources, R.drawable.ic_sayan_logo)
@@ -30,7 +48,7 @@ class WatermarkExporter(private val context: Context) {
             null
         }
 
-        try {
+        return try {
             val exportWidth = 1240
             for (pageIndex in 0 until session.pageCount) {
                 val bitmap = session.renderPage(pageIndex, exportWidth) ?: continue
@@ -57,13 +75,11 @@ class WatermarkExporter(private val context: Context) {
                 pdfDocument.finishPage(page)
             }
 
-            context.contentResolver.openOutputStream(targetUri)?.use { outputStream ->
-                pdfDocument.writeTo(outputStream)
-            } ?: return@withContext false
-
-            true
+            val baos = ByteArrayOutputStream()
+            pdfDocument.writeTo(baos)
+            baos.toByteArray()
         } catch (e: Exception) {
-            false
+            null
         } finally {
             runCatching { pdfDocument.close() }
             if (logoBitmap != null && !logoBitmap.isRecycled) {
