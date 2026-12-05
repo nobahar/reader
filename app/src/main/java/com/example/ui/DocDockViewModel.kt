@@ -16,8 +16,11 @@ import com.example.pdf.DocumentEngine
 import com.example.pdf.DocumentError
 import com.example.pdf.DocumentSession
 import com.example.pdf.OpenDocumentResult
+import com.example.pdf.TextSearchMatch
 import com.example.pdf.WatermarkConfig
 import com.example.pdf.WatermarkExporter
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +62,15 @@ sealed interface UpdateCheckState {
     data class Result(val release: GitHubReleaseInfo) : UpdateCheckState
 }
 
+data class ReaderSearchState(
+    val isVisible: Boolean = false,
+    val query: String = "",
+    val isSearching: Boolean = false,
+    val matches: List<TextSearchMatch> = emptyList(),
+    val activeMatchIndex: Int = 0,
+    val scrollTrigger: Int = 0,
+)
+
 sealed interface ReaderState {
     data object Closed : ReaderState
     data class Loading(val displayName: String? = null) : ReaderState
@@ -79,6 +91,7 @@ sealed interface ReaderState {
         val showWatermarkDialog: Boolean = false,
         val showExportSpdfDialog: Boolean = false,
         val exportStatus: ExportStatus = ExportStatus.IDLE,
+        val searchState: ReaderSearchState = ReaderSearchState(),
     ) : ReaderState
 
     data class Error(
@@ -142,6 +155,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
 
     private var activeSession: DocumentSession? = null
     private var pendingExportPassword: String? = null
+    private var readerSearchJob: Job? = null
 
     private val settingsFlow = combine(
         language,
@@ -351,9 +365,104 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun closeReader() {
+        readerSearchJob?.cancel()
         closeActiveSession()
         pendingExportPassword = null
         readerState.value = ReaderState.Closed
+    }
+
+    fun toggleReaderSearch() {
+        readerSearchJob?.cancel()
+        readerState.update { state ->
+            if (state is ReaderState.Open) {
+                val nextVisible = !state.searchState.isVisible
+                state.copy(
+                    showControls = if (nextVisible) true else state.showControls,
+                    searchState = if (nextVisible) {
+                        state.searchState.copy(isVisible = true)
+                    } else {
+                        ReaderSearchState()
+                    },
+                )
+            } else {
+                state
+            }
+        }
+    }
+
+    fun updateReaderSearchQuery(query: String) {
+        val current = readerState.value as? ReaderState.Open ?: return
+        readerSearchJob?.cancel()
+
+        if (query.isBlank()) {
+            readerState.update { state ->
+                if (state is ReaderState.Open) {
+                    state.copy(
+                        searchState = state.searchState.copy(
+                            query = query,
+                            isSearching = false,
+                            matches = emptyList(),
+                            activeMatchIndex = 0,
+                        )
+                    )
+                } else {
+                    state
+                }
+            }
+            return
+        }
+
+        readerState.update { state ->
+            if (state is ReaderState.Open) {
+                state.copy(
+                    searchState = state.searchState.copy(
+                        query = query,
+                        isSearching = current.session.isTextSearchSupported,
+                    )
+                )
+            } else {
+                state
+            }
+        }
+
+        if (!current.session.isTextSearchSupported) return
+
+        val targetSession = current.session
+        readerSearchJob = viewModelScope.launch {
+            delay(220)
+            val matches = targetSession.searchText(query)
+            readerState.update { state ->
+                if (state is ReaderState.Open && state.session === targetSession) {
+                    state.copy(
+                        searchState = state.searchState.copy(
+                            isSearching = false,
+                            matches = matches,
+                            activeMatchIndex = 0,
+                            scrollTrigger = if (matches.isNotEmpty()) state.searchState.scrollTrigger + 1 else state.searchState.scrollTrigger,
+                        )
+                    )
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    fun navigateReaderSearchMatch(delta: Int) {
+        readerState.update { state ->
+            if (state is ReaderState.Open && state.searchState.matches.isNotEmpty()) {
+                val total = state.searchState.matches.size
+                val nextIdx = ((state.searchState.activeMatchIndex + delta) % total + total) % total
+                state.copy(
+                    searchState = state.searchState.copy(
+                        activeMatchIndex = nextIdx,
+                        scrollTrigger = state.searchState.scrollTrigger + 1,
+                    )
+                )
+            } else {
+                state
+            }
+        }
     }
 
     fun onPageVisible(pageIndex: Int) {

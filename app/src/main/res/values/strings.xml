@@ -104,4 +104,12 @@
     <string name="settings_update_not_found">No releases found for this repository yet.</string>
     <string name="settings_update_network_error">Could not connect to GitHub. Check your internet connection.</string>
     <string name="settings_update_apk_note">Android apps require installing a signed APK release to add new native features.</string>
+    <string name="reader_search_cd">Search inside text</string>
+    <string name="reader_search_placeholder">Search in document text…</string>
+    <string name="reader_search_indexing">Indexing text…</string>
+    <string name="reader_search_no_results">No matches found</string>
+    <string name="reader_search_not_searchable">This image-based document has no selectable text layer.</string>
+    <string name="reader_search_counter">%1$s / %2$s (Page %3$s)</string>
+    <string name="reader_search_prev">Previous match</string>
+    <string name="reader_search_next">Next match</string>
 </resources>

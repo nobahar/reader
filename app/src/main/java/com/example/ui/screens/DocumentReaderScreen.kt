@@ -39,12 +39,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BrandingWatermark
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
@@ -91,9 +95,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppLanguage
@@ -101,6 +109,7 @@ import com.example.pdf.DocumentError
 import com.example.pdf.DocumentSession
 import com.example.pdf.WatermarkConfig
 import com.example.ui.ExportStatus
+import com.example.ui.ReaderSearchState
 import com.example.ui.ReaderState
 import com.example.ui.ReadingMode
 import com.example.ui.components.FormatBadge
@@ -132,6 +141,9 @@ fun DocumentReaderScreen(
     onConfirmExportEncryptedSpdf: (optionalPassword: String?, suggestedFileName: String) -> Unit,
     onClearExportStatus: () -> Unit,
     onShareCurrent: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onNavigateSearchMatch: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = true) {
@@ -185,6 +197,9 @@ fun DocumentReaderScreen(
                 onConfirmExportEncryptedSpdf = onConfirmExportEncryptedSpdf,
                 onClearExportStatus = onClearExportStatus,
                 onShareCurrent = onShareCurrent,
+                onToggleSearch = onToggleSearch,
+                onSearchQueryChange = onSearchQueryChange,
+                onNavigateSearchMatch = onNavigateSearchMatch,
                 modifier = modifier,
             )
         }
@@ -209,6 +224,9 @@ private fun ReaderOpenContent(
     onConfirmExportEncryptedSpdf: (optionalPassword: String?, suggestedFileName: String) -> Unit,
     onClearExportStatus: () -> Unit,
     onShareCurrent: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onNavigateSearchMatch: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val session = state.session
@@ -230,6 +248,14 @@ private fun ReaderOpenContent(
                 onClearExportStatus()
             }
             else -> Unit
+        }
+    }
+
+    LaunchedEffect(state.searchState.scrollTrigger) {
+        val search = state.searchState
+        val activeMatch = search.matches.getOrNull(search.activeMatchIndex)
+        if (search.scrollTrigger > 0 && activeMatch != null) {
+            listState.animateScrollToItem(activeMatch.pageIndex)
         }
     }
 
@@ -301,11 +327,13 @@ private fun ReaderOpenContent(
             }
         }
 
+        val activeMatchPage = state.searchState.matches.getOrNull(state.searchState.activeMatchIndex)?.pageIndex
+
         LazyColumn(
             state = listState,
             userScrollEnabled = scale <= 1.05f,
             contentPadding = PaddingValues(
-                top = 88.dp,
+                top = if (state.searchState.isVisible) 210.dp else 88.dp,
                 bottom = 112.dp,
                 start = 12.dp,
                 end = 12.dp,
@@ -348,13 +376,14 @@ private fun ReaderOpenContent(
                     colorFilter = pageColorFilter,
                     watermarkConfig = watermarkConfig,
                     isDarkSurface = state.readingMode == ReadingMode.DARK,
+                    isSearchMatchedPage = state.searchState.isVisible && activeMatchPage == pageIndex,
                 )
             }
         }
 
-        // Top Floating Reader Toolbar
+        // Top Floating Reader Toolbar + Search Panel
         AnimatedVisibility(
-            visible = state.showControls,
+            visible = state.showControls || state.searchState.isVisible,
             enter = fadeIn() + slideInVertically { -it },
             exit = fadeOut() + slideOutVertically { -it },
             modifier = Modifier
@@ -362,107 +391,140 @@ private fun ReaderOpenContent(
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            Column(
                 modifier = Modifier.widthIn(max = 760.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    tonalElevation = 6.dp,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    IconButton(
-                        onClick = onClose,
+                    Row(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("reader_back_button"),
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 4.dp),
-                    ) {
-                        Text(
-                            text = session.metadata.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("reader_back_button"),
                         ) {
-                            FormatBadge(format = session.metadata.format)
-                            if (antiScreenshotEnabled) {
-                                Icon(
-                                    imageVector = Icons.Rounded.VerifiedUser,
-                                    contentDescription = stringResource(R.string.anti_screenshot_badge_on),
-                                    tint = SpdfEmerald,
-                                    modifier = Modifier.size(15.dp),
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp),
+                        ) {
+                            Text(
+                                text = session.metadata.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FormatBadge(format = session.metadata.format)
+                                if (antiScreenshotEnabled) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VerifiedUser,
+                                        contentDescription = stringResource(R.string.anti_screenshot_badge_on),
+                                        tint = SpdfEmerald,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(
+                                        R.string.pages_count_format,
+                                        session.pageCount,
+                                    ).localizeDigits(language),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Text(
-                                text = stringResource(
-                                    R.string.pages_count_format,
-                                    session.pageCount,
-                                ).localizeDigits(language),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
-                    }
 
-                    IconButton(
-                        enabled = state.exportStatus != ExportStatus.EXPORTING,
-                        onClick = { onShowExportSpdfDialog(true) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("reader_download_spdf_button"),
-                    ) {
-                        if (state.exportStatus == ExportStatus.EXPORTING) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
+                        IconButton(
+                            onClick = onToggleSearch,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("reader_search_button"),
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = stringResource(R.string.action_download_spdf),
-                                tint = MaterialTheme.colorScheme.primary,
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.reader_search_cd),
+                                tint = if (state.searchState.isVisible) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+
+                        IconButton(
+                            enabled = state.exportStatus != ExportStatus.EXPORTING,
+                            onClick = { onShowExportSpdfDialog(true) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("reader_download_spdf_button"),
+                        ) {
+                            if (state.exportStatus == ExportStatus.EXPORTING) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = stringResource(R.string.action_download_spdf),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onShareCurrent,
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.action_share),
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onShowInfoDialog(true) },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = stringResource(R.string.action_info),
                             )
                         }
                     }
+                }
 
-                    IconButton(
-                        onClick = onShareCurrent,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = stringResource(R.string.action_share),
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { onShowInfoDialog(true) },
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = stringResource(R.string.action_info),
-                        )
-                    }
+                AnimatedVisibility(visible = state.searchState.isVisible) {
+                    ReaderSearchPanel(
+                        searchState = state.searchState,
+                        isSearchSupported = session.isTextSearchSupported,
+                        language = language,
+                        onQueryChange = onSearchQueryChange,
+                        onPrevMatch = { onNavigateSearchMatch(-1) },
+                        onNextMatch = { onNavigateSearchMatch(1) },
+                        onCloseSearch = onToggleSearch,
+                    )
                 }
             }
         }
@@ -845,6 +907,161 @@ private fun SpdfPasswordPromptView(
 }
 
 @Composable
+private fun ReaderSearchPanel(
+    searchState: ReaderSearchState,
+    isSearchSupported: Boolean,
+    language: AppLanguage,
+    onQueryChange: (String) -> Unit,
+    onPrevMatch: () -> Unit,
+    onNextMatch: () -> Unit,
+    onCloseSearch: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+        tonalElevation = 8.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedTextField(
+                    value = searchState.query,
+                    onValueChange = onQueryChange,
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.reader_search_placeholder),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            if (searchState.query.isNotEmpty()) onQueryChange("") else onCloseSearch()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.action_clear_search),
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("reader_search_input"),
+                )
+
+                if (searchState.matches.isNotEmpty()) {
+                    IconButton(
+                        onClick = onPrevMatch,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = stringResource(R.string.reader_search_prev),
+                        )
+                    }
+                    IconButton(
+                        onClick = onNextMatch,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.reader_search_next),
+                        )
+                    }
+                }
+            }
+
+            if (!isSearchSupported) {
+                Text(
+                    text = stringResource(R.string.reader_search_not_searchable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            } else if (searchState.isSearching) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = stringResource(R.string.reader_search_indexing),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (searchState.query.isNotBlank() && searchState.matches.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.reader_search_no_results),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (searchState.matches.isNotEmpty()) {
+                val activeMatch = searchState.matches.getOrNull(searchState.activeMatchIndex)
+                if (activeMatch != null) {
+                    val counterText = stringResource(
+                        R.string.reader_search_counter,
+                        (searchState.activeMatchIndex + 1).localizeDigits(language),
+                        searchState.matches.size.localizeDigits(language),
+                        (activeMatch.pageIndex + 1).localizeDigits(language),
+                    )
+                    Text(
+                        text = counterText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    val highlightBg = MaterialTheme.colorScheme.primaryContainer
+                    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+                    val annotatedSnippet = remember(activeMatch) {
+                        buildAnnotatedString {
+                            val text = activeMatch.snippet
+                            val s = activeMatch.highlightStart.coerceIn(0, text.length)
+                            val e = activeMatch.highlightEnd.coerceIn(s, text.length)
+                            append(text.substring(0, s))
+                            withStyle(
+                                SpanStyle(
+                                    background = highlightBg,
+                                    color = highlightFg,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            ) {
+                                append(text.substring(s, e))
+                            }
+                            append(text.substring(e))
+                        }
+                    }
+                    Text(
+                        text = annotatedSnippet,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DocumentPageCard(
     session: DocumentSession,
     pageIndex: Int,
@@ -852,6 +1069,7 @@ private fun DocumentPageCard(
     colorFilter: ColorFilter?,
     watermarkConfig: WatermarkConfig,
     isDarkSurface: Boolean,
+    isSearchMatchedPage: Boolean,
 ) {
     val aspectRatio by produceState(initialValue = 0.707f, session, pageIndex) {
         value = session.getPageAspectRatio(pageIndex)
@@ -863,7 +1081,10 @@ private fun DocumentPageCard(
     Card(
         shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = if (isSearchMatchedPage) {
+            BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
+        } else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isSearchMatchedPage) 6.dp else 3.dp),
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 820.dp)

@@ -45,9 +45,11 @@ interface DocumentSession : Closeable {
     val pageCount: Int
     val isZipSpdfContainer: Boolean
     val isEncryptedSpdf: Boolean
+    val isTextSearchSupported: Boolean
 
     suspend fun getPageAspectRatio(pageIndex: Int): Float
     suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap?
+    suspend fun searchText(query: String): List<TextSearchMatch>
 }
 
 sealed interface OpenDocumentResult {
@@ -271,6 +273,8 @@ class DocumentEngine(private val context: Context) {
             } else {
                 OpenDocumentResult.Success(
                     PdfRendererSession(
+                        appContext = context.applicationContext,
+                        pdfFile = pdfFile,
                         metadata = metadata,
                         descriptor = descriptor,
                         renderer = renderer,
@@ -347,6 +351,8 @@ class DocumentEngine(private val context: Context) {
 }
 
 private class PdfRendererSession(
+    private val appContext: Context,
+    private val pdfFile: File,
     override val metadata: DocumentMetadata,
     private val descriptor: ParcelFileDescriptor,
     private val renderer: PdfRenderer,
@@ -355,8 +361,13 @@ private class PdfRendererSession(
 ) : DocumentSession {
 
     override val pageCount: Int = renderer.pageCount
+    override val isTextSearchSupported: Boolean = true
     private val mutex = Mutex()
+    private val textMutex = Mutex()
     private val aspectRatios = FloatArray(pageCount) { -1f }
+
+    @Volatile
+    private var cachedPagesText: List<String>? = null
 
     private val bitmapCache = object : LruCache<Int, Bitmap>(
         (Runtime.getRuntime().maxMemory() / 1024L / 8L).toInt().coerceAtLeast(8 * 1024)
@@ -416,6 +427,16 @@ private class PdfRendererSession(
         }
     }
 
+    override suspend fun searchText(query: String): List<TextSearchMatch> {
+        if (closed) return emptyList()
+        val pages = cachedPagesText ?: textMutex.withLock {
+            cachedPagesText ?: PdfTextSearcher.extractPagesText(appContext, pdfFile).also {
+                cachedPagesText = it
+            }
+        }
+        return PdfTextSearcher.searchInPages(pages, query)
+    }
+
     override fun close() {
         if (closed) return
         closed = true
@@ -433,6 +454,7 @@ private class ImagePagesSession(
     override val pageCount: Int = pageFiles.size
     override val isZipSpdfContainer: Boolean = true
     override val isEncryptedSpdf: Boolean = false
+    override val isTextSearchSupported: Boolean = false
     private val aspectRatios = FloatArray(pageCount) { -1f }
 
     private val bitmapCache = object : LruCache<Int, Bitmap>(
@@ -474,6 +496,8 @@ private class ImagePagesSession(
             bmp
         }
     }
+
+    override suspend fun searchText(query: String): List<TextSearchMatch> = emptyList()
 
     override fun close() {
         bitmapCache.evictAll()

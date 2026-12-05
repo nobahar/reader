@@ -153,6 +153,9 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     },
+                                    onToggleSearch = { viewModel.toggleReaderSearch() },
+                                    onSearchQueryChange = { viewModel.updateReaderSearchQuery(it) },
+                                    onNavigateSearchMatch = { viewModel.navigateReaderSearchMatch(it) },
                                 )
                             } else {
                                 DockHomeScreen(

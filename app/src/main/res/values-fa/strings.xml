@@ -104,4 +104,12 @@
     <string name="settings_update_not_found">هنوز هیچ Release برای این مخزن در گیت‌هاب ثبت نشده است.</string>
     <string name="settings_update_network_error">خطا در اتصال به گیت‌هاب. اتصال اینترنت را بررسی کنید.</string>
     <string name="settings_update_apk_note">در اندروید برای افزودن قابلیت‌های جدید برنامه، دریافت و نصب APK جدید از Release گیت‌هاب الزامی است.</string>
+    <string name="reader_search_cd">جستجو در متن</string>
+    <string name="reader_search_placeholder">جستجو در متن سند…</string>
+    <string name="reader_search_indexing">در حال استخراج متن صفحات…</string>
+    <string name="reader_search_no_results">موردی در متن یافت نشد</string>
+    <string name="reader_search_not_searchable">این سند تصویری است و لایه متنی قابل جستجو ندارد.</string>
+    <string name="reader_search_counter">%1$s از %2$s (صفحه %3$s)</string>
+    <string name="reader_search_prev">نتیجه قبلی</string>
+    <string name="reader_search_next">نتیجه بعدی</string>
 </resources>

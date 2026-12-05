@@ -1,8 +1,12 @@
 package com.example
 
+import com.example.data.GitHubUpdateChecker
+import com.example.pdf.PdfTextSearcher
 import com.example.pdf.SpdfCrypto
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.File
@@ -49,4 +53,38 @@ class ExampleUnitTest {
             outFile.delete()
         }
     }
+
+    @Test
+    fun `searches bilingual text with Persian normalization and accurate highlight spans`() {
+        val pages = listOf(
+            "Introduction to Sayan Reader document security.",
+            "نشر سایان کتاب‌های آموزشی و pdfهای رمزگذاری‌شده منتشر می‌کند.",
+        )
+
+        val enMatches = PdfTextSearcher.searchInPages(pages, "sayan reader")
+        assertEquals(1, enMatches.size)
+        assertEquals(0, enMatches.first().pageIndex)
+        val enMatchedSubstring = enMatches.first().snippet.substring(
+            enMatches.first().highlightStart,
+            enMatches.first().highlightEnd,
+        )
+        assertEquals("Sayan Reader", enMatchedSubstring)
+
+        // Query uses Arabic Yeh/Kaf and skips ZWNJ, matching Persian text with ZWNJ
+        val faMatches = PdfTextSearcher.searchInPages(pages, "كتابهاي")
+        assertEquals(1, faMatches.size)
+        assertEquals(1, faMatches.first().pageIndex)
+        assertTrue(faMatches.first().highlightEnd > faMatches.first().highlightStart)
+    }
+
+    @Test
+    fun `normalizes GitHub repo slug and compares release versions`() {
+        assertEquals(
+            "sayan-press/sayan-reader",
+            GitHubUpdateChecker.normalizeRepoSlug("https://github.com/sayan-press/sayan-reader/"),
+        )
+        assertTrue(GitHubUpdateChecker.isNewerVersion("v1.0.5", "1.0"))
+        assertFalse(GitHubUpdateChecker.isNewerVersion("v1.0", "1.0"))
+    }
 }
+
