@@ -181,6 +181,11 @@ class MainActivity : ComponentActivity() {
                                     onOpenWatermarkDialog = { viewModel.setHomeWatermarkDialogVisible(true) },
                                     onCloseWatermarkDialog = { viewModel.setHomeWatermarkDialogVisible(false) },
                                     onUpdateWatermarkConfig = { viewModel.updateWatermarkConfig(it) },
+                                    onOpenSettingsDialog = { viewModel.setSettingsDialogVisible(true) },
+                                    onCloseSettingsDialog = { viewModel.setSettingsDialogVisible(false) },
+                                    onGithubRepoChange = { viewModel.updateGithubRepo(it) },
+                                    onCheckForUpdates = { viewModel.checkForGithubUpdates() },
+                                    onOpenReleaseUrl = { url -> openExternalUrl(url) },
                                 )
                             }
                         }
@@ -212,6 +217,13 @@ class MainActivity : ComponentActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(sendIntent, title))
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        runCatching {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            startActivity(viewIntent)
         }
     }
 

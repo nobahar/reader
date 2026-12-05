@@ -37,6 +37,14 @@ class AppPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_ANTI_SCREENSHOT, enabled).apply()
     }
 
+    fun loadGithubRepo(): String {
+        return prefs.getString(KEY_GITHUB_REPO, "") ?: ""
+    }
+
+    fun saveGithubRepo(repo: String) {
+        prefs.edit().putString(KEY_GITHUB_REPO, repo.trim()).apply()
+    }
+
     fun loadWatermarkConfig(): WatermarkConfig {
         val enabled = prefs.getBoolean(KEY_WM_ENABLED, true)
         val text = prefs.getString(KEY_WM_TEXT, "SAYAN Press") ?: "SAYAN Press"
@@ -68,6 +76,7 @@ class AppPreferences(context: Context) {
     private companion object {
         const val KEY_LANGUAGE = "app_language"
         const val KEY_ANTI_SCREENSHOT = "anti_screenshot_enabled"
+        const val KEY_GITHUB_REPO = "github_repo"
         const val KEY_WM_ENABLED = "wm_enabled"
         const val KEY_WM_TEXT = "wm_text"
         const val KEY_WM_LOGO = "wm_logo"

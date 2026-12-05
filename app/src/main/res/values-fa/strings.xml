@@ -87,4 +87,21 @@
     <string name="spdf_password_label">رمز عبور</string>
     <string name="spdf_unlock_button">باز کردن سند</string>
     <string name="spdf_wrong_password">رمز عبور اشتباه است. دوباره تلاش کنید.</string>
+    <string name="settings_title">تنظیمات</string>
+    <string name="settings_cd">باز کردن تنظیمات</string>
+    <string name="settings_language_label">زبان برنامه</string>
+    <string name="settings_anti_screenshot_label">محافظ ضد اسکرین‌شات</string>
+    <string name="settings_watermark_button">تنظیمات واترمارک</string>
+    <string name="settings_version_format">نسخه فعلی: v%1$s</string>
+    <string name="settings_github_repo_label">مخزن گیت‌هاب (owner/repo)</string>
+    <string name="settings_github_repo_placeholder">مثال: username/sayan-reader</string>
+    <string name="settings_check_update">بررسی بروزرسانی از گیت‌هاب</string>
+    <string name="settings_checking_progress">در حال دریافت از گیت‌هاب (%1$s٪)…</string>
+    <string name="settings_update_available">نسخه جدید %1$s در گیت‌هاب منتشر شده است!</string>
+    <string name="settings_up_to_date">شما از آخرین نسخه (v%1$s) استفاده می‌کنید.</string>
+    <string name="settings_open_release">دریافت نسخه جدید از گیت‌هاب</string>
+    <string name="settings_update_repo_missing">لطفاً ابتدا نام مخزن گیت‌هاب (owner/repo) را وارد کنید.</string>
+    <string name="settings_update_not_found">هنوز هیچ Release برای این مخزن در گیت‌هاب ثبت نشده است.</string>
+    <string name="settings_update_network_error">خطا در اتصال به گیت‌هاب. اتصال اینترنت را بررسی کنید.</string>
+    <string name="settings_update_apk_note">در اندروید برای افزودن قابلیت‌های جدید برنامه، دریافت و نصب APK جدید از Release گیت‌هاب الزامی است.</string>
 </resources>

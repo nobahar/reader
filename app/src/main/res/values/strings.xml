@@ -87,4 +87,21 @@
     <string name="spdf_password_label">Password</string>
     <string name="spdf_unlock_button">Unlock</string>
     <string name="spdf_wrong_password">Incorrect password. Please try again.</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_cd">Open settings</string>
+    <string name="settings_language_label">App Language</string>
+    <string name="settings_anti_screenshot_label">Anti-Screenshot Protection</string>
+    <string name="settings_watermark_button">Watermark Settings</string>
+    <string name="settings_version_format">Current Version: v%1$s</string>
+    <string name="settings_github_repo_label">GitHub Repository (owner/repo)</string>
+    <string name="settings_github_repo_placeholder">e.g. username/sayan-reader</string>
+    <string name="settings_check_update">Check for Updates</string>
+    <string name="settings_checking_progress">Checking GitHub (%1$s%%)…</string>
+    <string name="settings_update_available">New version %1$s is available on GitHub!</string>
+    <string name="settings_up_to_date">You are on the latest version (v%1$s).</string>
+    <string name="settings_open_release">Open Release on GitHub</string>
+    <string name="settings_update_repo_missing">Please enter your GitHub repository (owner/repo) first.</string>
+    <string name="settings_update_not_found">No releases found for this repository yet.</string>
+    <string name="settings_update_network_error">Could not connect to GitHub. Check your internet connection.</string>
+    <string name="settings_update_apk_note">Android apps require installing a signed APK release to add new native features.</string>
 </resources>

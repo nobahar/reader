@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -91,6 +92,7 @@ import com.example.ui.DocDockUiState
 import com.example.ui.DockTab
 import com.example.ui.FormatFilter
 import com.example.ui.components.FormatBadge
+import com.example.ui.components.SettingsDialog
 import com.example.ui.components.WatermarkSettingsDialog
 import com.example.ui.components.formatFileSizeLocalized
 import com.example.ui.components.localizeDigits
@@ -117,6 +119,11 @@ fun DockHomeScreen(
     onOpenWatermarkDialog: () -> Unit,
     onCloseWatermarkDialog: () -> Unit,
     onUpdateWatermarkConfig: (WatermarkConfig) -> Unit,
+    onOpenSettingsDialog: () -> Unit,
+    onCloseSettingsDialog: () -> Unit,
+    onGithubRepoChange: (String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenReleaseUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -160,6 +167,7 @@ fun DockHomeScreen(
                     }
                 },
                 onOpenWatermarkDialog = onOpenWatermarkDialog,
+                onOpenSettingsDialog = onOpenSettingsDialog,
             )
 
             if (uiState.allDocuments.isEmpty()) {
@@ -278,6 +286,22 @@ fun DockHomeScreen(
             onDismiss = onCloseWatermarkDialog,
         )
     }
+
+    if (uiState.showSettingsDialog) {
+        SettingsDialog(
+            language = uiState.language,
+            antiScreenshotEnabled = uiState.antiScreenshotEnabled,
+            githubRepo = uiState.githubRepo,
+            updateState = uiState.updateCheckState,
+            onToggleLanguage = onToggleLanguage,
+            onToggleAntiScreenshot = onToggleAntiScreenshot,
+            onOpenWatermarkSettings = onOpenWatermarkDialog,
+            onGithubRepoChange = onGithubRepoChange,
+            onCheckForUpdates = onCheckForUpdates,
+            onOpenReleaseUrl = onOpenReleaseUrl,
+            onDismiss = onCloseSettingsDialog,
+        )
+    }
 }
 
 @Composable
@@ -288,6 +312,7 @@ private fun EditorialHeader(
     onToggleLanguage: () -> Unit,
     onToggleAntiScreenshot: () -> Unit,
     onOpenWatermarkDialog: () -> Unit,
+    onOpenSettingsDialog: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -422,6 +447,28 @@ private fun EditorialHeader(
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onOpenSettingsDialog,
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_settings_button"),
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.settings_cd),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }

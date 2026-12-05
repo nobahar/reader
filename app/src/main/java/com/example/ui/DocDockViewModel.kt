@@ -8,7 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppLanguage
 import com.example.data.AppPreferences
 import com.example.data.DocDockDatabase
+import com.example.data.GitHubReleaseInfo
+import com.example.data.GitHubUpdateChecker
 import com.example.data.RecentDocumentEntity
+import com.example.data.UpdateCheckResult
 import com.example.pdf.DocumentEngine
 import com.example.pdf.DocumentError
 import com.example.pdf.DocumentSession
@@ -47,6 +50,15 @@ enum class ExportStatus {
     FAILED,
 }
 
+sealed interface UpdateCheckState {
+    data object Idle : UpdateCheckState
+    data class Checking(val progressPercent: Int) : UpdateCheckState
+    data object RepoMissing : UpdateCheckState
+    data object NotFound : UpdateCheckState
+    data object NetworkError : UpdateCheckState
+    data class Result(val release: GitHubReleaseInfo) : UpdateCheckState
+}
+
 sealed interface ReaderState {
     data object Closed : ReaderState
     data class Loading(val displayName: String? = null) : ReaderState
@@ -80,6 +92,9 @@ data class DocDockUiState(
     val antiScreenshotEnabled: Boolean = true,
     val watermarkConfig: WatermarkConfig = WatermarkConfig(),
     val showHomeWatermarkDialog: Boolean = false,
+    val showSettingsDialog: Boolean = false,
+    val githubRepo: String = "",
+    val updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
     val allDocuments: List<RecentDocumentEntity> = emptyList(),
     val filteredDocuments: List<RecentDocumentEntity> = emptyList(),
     val latestDocument: RecentDocumentEntity? = null,
@@ -94,6 +109,9 @@ private data class SettingsState(
     val antiScreenshotEnabled: Boolean,
     val watermarkConfig: WatermarkConfig,
     val showHomeWatermarkDialog: Boolean,
+    val showSettingsDialog: Boolean,
+    val githubRepo: String,
+    val updateCheckState: UpdateCheckState,
 )
 
 private data class LibraryFilterState(
@@ -113,6 +131,9 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
     private val antiScreenshotEnabled = MutableStateFlow(appPreferences.loadAntiScreenshotEnabled())
     private val watermarkConfig = MutableStateFlow(appPreferences.loadWatermarkConfig())
     private val showHomeWatermarkDialog = MutableStateFlow(false)
+    private val showSettingsDialog = MutableStateFlow(false)
+    private val githubRepo = MutableStateFlow(appPreferences.loadGithubRepo())
+    private val updateCheckState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
 
     private val dockTab = MutableStateFlow(DockTab.ALL)
     private val formatFilter = MutableStateFlow(FormatFilter.ALL)
@@ -127,8 +148,19 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         antiScreenshotEnabled,
         watermarkConfig,
         showHomeWatermarkDialog,
-    ) { lang, antiShot, wm, showDialog ->
-        SettingsState(lang, antiShot, wm, showDialog)
+        showSettingsDialog,
+    ) { lang, antiShot, wm, showWmDialog, showSettings ->
+        SettingsState(
+            language = lang,
+            antiScreenshotEnabled = antiShot,
+            watermarkConfig = wm,
+            showHomeWatermarkDialog = showWmDialog,
+            showSettingsDialog = showSettings,
+            githubRepo = githubRepo.value,
+            updateCheckState = updateCheckState.value,
+        )
+    }.combine(combine(githubRepo, updateCheckState) { repo, upd -> repo to upd }) { base, (repo, upd) ->
+        base.copy(githubRepo = repo, updateCheckState = upd)
     }
 
     private val filterFlow = combine(
@@ -167,6 +199,9 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
             antiScreenshotEnabled = settings.antiScreenshotEnabled,
             watermarkConfig = settings.watermarkConfig,
             showHomeWatermarkDialog = settings.showHomeWatermarkDialog,
+            showSettingsDialog = settings.showSettingsDialog,
+            githubRepo = settings.githubRepo,
+            updateCheckState = settings.updateCheckState,
             allDocuments = docs,
             filteredDocuments = finalDocs,
             latestDocument = docs.maxByOrNull { it.lastOpenedAt },
@@ -182,6 +217,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
             language = appPreferences.loadLanguage(),
             antiScreenshotEnabled = appPreferences.loadAntiScreenshotEnabled(),
             watermarkConfig = appPreferences.loadWatermarkConfig(),
+            githubRepo = appPreferences.loadGithubRepo(),
         ),
     )
 
@@ -208,6 +244,35 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
 
     fun setHomeWatermarkDialogVisible(visible: Boolean) {
         showHomeWatermarkDialog.value = visible
+    }
+
+    fun setSettingsDialogVisible(visible: Boolean) {
+        showSettingsDialog.value = visible
+        if (!visible && updateCheckState.value !is UpdateCheckState.Checking) {
+            updateCheckState.value = UpdateCheckState.Idle
+        }
+    }
+
+    fun updateGithubRepo(repo: String) {
+        githubRepo.value = repo
+        appPreferences.saveGithubRepo(repo)
+    }
+
+    fun checkForGithubUpdates() {
+        if (updateCheckState.value is UpdateCheckState.Checking) return
+        viewModelScope.launch {
+            updateCheckState.value = UpdateCheckState.Checking(5)
+            val result = GitHubUpdateChecker.checkLatestRelease(
+                rawRepoInput = githubRepo.value,
+                onProgress = { pct -> updateCheckState.value = UpdateCheckState.Checking(pct) },
+            )
+            updateCheckState.value = when (result) {
+                UpdateCheckResult.RepoMissing -> UpdateCheckState.RepoMissing
+                UpdateCheckResult.NotFound -> UpdateCheckState.NotFound
+                UpdateCheckResult.NetworkError -> UpdateCheckState.NetworkError
+                is UpdateCheckResult.Success -> UpdateCheckState.Result(result.release)
+            }
+        }
     }
 
     fun setDockTab(tab: DockTab) {
