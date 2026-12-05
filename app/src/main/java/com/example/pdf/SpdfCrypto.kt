@@ -1,9 +1,13 @@
 package com.example.pdf
 
-import android.os.Build
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.NoSuchAlgorithmException
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -18,12 +22,15 @@ object SpdfCrypto {
     const val MODE_CUSTOM_PASSWORD: Byte = 0x01
     const val MODE_APP_PROTECTED: Byte = 0x02
 
+    const val CIPHER_TRANSFORMATION = "AES/GCM/NoPadding"
+    const val KEY_BITS = 256
+
     private const val SALT_LEN = 16
     private const val IV_LEN = 12
     private const val GCM_TAG_BITS = 128
     private const val PBKDF2_ITERATIONS = 65_536
-    private const val KEY_BITS = 256
     private const val HEADER_LEN = 5 + 1 + SALT_LEN + IV_LEN
+    private const val STREAM_BUFFER_BYTES = 64 * 1024
 
     // Domain passphrase for app-bound .spdf encryption when no user password is specified
     private const val SAYAN_APP_DOMAIN_SECRET = "SayanReader::SAYAN-Press::SPDF1::AES256"
@@ -50,6 +57,56 @@ object SpdfCrypto {
         plainPdfBytes: ByteArray,
         password: String?,
     ): ByteArray {
+        val baos = ByteArrayOutputStream(HEADER_LEN + plainPdfBytes.size + 16)
+        ByteArrayInputStream(plainPdfBytes).use { input ->
+            encryptStreamToStream(input, baos, password)
+        }
+        return baos.toByteArray()
+    }
+
+    fun encryptFileToFile(
+        plainPdfFile: File,
+        outputEncryptedFile: File,
+        password: String?,
+    ) {
+        val tempOut = File(
+            outputEncryptedFile.parentFile ?: plainPdfFile.parentFile,
+            ".${outputEncryptedFile.name}.tmp",
+        )
+        try {
+            FileInputStream(plainPdfFile).use { input ->
+                FileOutputStream(tempOut).use { output ->
+                    encryptStreamToStream(input, output, password)
+                }
+            }
+            if (outputEncryptedFile.exists()) {
+                outputEncryptedFile.delete()
+            }
+            if (!tempOut.renameTo(outputEncryptedFile)) {
+                tempOut.copyTo(outputEncryptedFile, overwrite = true)
+                tempOut.delete()
+            }
+        } catch (t: Throwable) {
+            tempOut.delete()
+            throw t
+        }
+    }
+
+    fun encryptFileToStream(
+        plainPdfFile: File,
+        outputStream: OutputStream,
+        password: String?,
+    ) {
+        FileInputStream(plainPdfFile).use { input ->
+            encryptStreamToStream(input, outputStream, password)
+        }
+    }
+
+    fun encryptStreamToStream(
+        inputStream: InputStream,
+        outputStream: OutputStream,
+        password: String?,
+    ) {
         val cleanPassword = password?.takeIf { it.isNotEmpty() }
         val mode = if (cleanPassword != null) MODE_CUSTOM_PASSWORD else MODE_APP_PROTECTED
         val passphrase = cleanPassword ?: SAYAN_APP_DOMAIN_SECRET
@@ -60,20 +117,33 @@ object SpdfCrypto {
 
         val keyBytes = deriveAes256Key(passphrase, salt)
         val keySpec = SecretKeySpec(keyBytes, "AES")
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, iv))
 
         val aad = MAGIC + byteArrayOf(mode)
         cipher.updateAAD(aad)
-        val ciphertext = cipher.doFinal(plainPdfBytes)
 
-        val output = ByteArray(HEADER_LEN + ciphertext.size)
-        System.arraycopy(MAGIC, 0, output, 0, MAGIC.size)
-        output[5] = mode
-        System.arraycopy(salt, 0, output, 6, SALT_LEN)
-        System.arraycopy(iv, 0, output, 6 + SALT_LEN, IV_LEN)
-        System.arraycopy(ciphertext, 0, output, HEADER_LEN, ciphertext.size)
-        return output
+        outputStream.write(MAGIC)
+        outputStream.write(byteArrayOf(mode))
+        outputStream.write(salt)
+        outputStream.write(iv)
+
+        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+        while (true) {
+            val read = inputStream.read(buffer)
+            if (read < 0) break
+            if (read > 0) {
+                val encryptedChunk = cipher.update(buffer, 0, read)
+                if (encryptedChunk != null && encryptedChunk.isNotEmpty()) {
+                    outputStream.write(encryptedChunk)
+                }
+            }
+        }
+        val finalChunk = cipher.doFinal()
+        if (finalChunk != null && finalChunk.isNotEmpty()) {
+            outputStream.write(finalChunk)
+        }
+        outputStream.flush()
     }
 
     fun decryptFileToFile(
@@ -81,53 +151,97 @@ object SpdfCrypto {
         outputPdfFile: File,
         password: String?,
     ) {
-        val allBytes = FileInputStream(encryptedFile).use { it.readBytes() }
-        if (allBytes.size <= HEADER_LEN) {
+        if (encryptedFile.length() <= HEADER_LEN) {
             throw IllegalArgumentException("Encrypted SPDF payload is too short")
         }
 
-        val mode = when (inspectMode(allBytes)) {
-            HeaderMode.CUSTOM_PASSWORD -> MODE_CUSTOM_PASSWORD
-            HeaderMode.APP_PROTECTED -> MODE_APP_PROTECTED
-            HeaderMode.NONE -> throw IllegalArgumentException("Invalid SPDF1 header")
-        }
+        val tempPlain = File(
+            outputPdfFile.parentFile ?: encryptedFile.parentFile,
+            ".${outputPdfFile.name}.dec.tmp",
+        )
 
-        val passphrase = if (mode == MODE_CUSTOM_PASSWORD) {
-            password ?: throw SecurityException("Password required")
-        } else {
-            SAYAN_APP_DOMAIN_SECRET
-        }
+        try {
+            FileInputStream(encryptedFile).use { input ->
+                val header = ByteArray(HEADER_LEN)
+                var headerRead = 0
+                while (headerRead < HEADER_LEN) {
+                    val count = input.read(header, headerRead, HEADER_LEN - headerRead)
+                    if (count < 0) {
+                        throw IllegalArgumentException("Encrypted SPDF header truncated")
+                    }
+                    headerRead += count
+                }
 
-        val salt = allBytes.copyOfRange(6, 6 + SALT_LEN)
-        val iv = allBytes.copyOfRange(6 + SALT_LEN, HEADER_LEN)
-        val ciphertext = allBytes.copyOfRange(HEADER_LEN, allBytes.size)
+                val mode = when (inspectMode(header)) {
+                    HeaderMode.CUSTOM_PASSWORD -> MODE_CUSTOM_PASSWORD
+                    HeaderMode.APP_PROTECTED -> MODE_APP_PROTECTED
+                    HeaderMode.NONE -> throw IllegalArgumentException("Invalid SPDF1 header")
+                }
 
-        val keyBytes = deriveAes256Key(passphrase, salt)
-        val keySpec = SecretKeySpec(keyBytes, "AES")
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, iv))
+                val passphrase = if (mode == MODE_CUSTOM_PASSWORD) {
+                    password ?: throw SecurityException("Password required")
+                } else {
+                    SAYAN_APP_DOMAIN_SECRET
+                }
 
-        val aad = MAGIC + byteArrayOf(mode)
-        cipher.updateAAD(aad)
-        val plainBytes = cipher.doFinal(ciphertext)
+                val salt = header.copyOfRange(6, 6 + SALT_LEN)
+                val iv = header.copyOfRange(6 + SALT_LEN, HEADER_LEN)
 
-        FileOutputStream(outputPdfFile).use { out ->
-            out.write(plainBytes)
+                val keyBytes = deriveAes256Key(passphrase, salt)
+                val keySpec = SecretKeySpec(keyBytes, "AES")
+                val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(GCM_TAG_BITS, iv))
+
+                val aad = MAGIC + byteArrayOf(mode)
+                cipher.updateAAD(aad)
+
+                FileOutputStream(tempPlain).use { output ->
+                    val buffer = ByteArray(STREAM_BUFFER_BYTES)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) {
+                            val decryptedChunk = cipher.update(buffer, 0, read)
+                            if (decryptedChunk != null && decryptedChunk.isNotEmpty()) {
+                                output.write(decryptedChunk)
+                            }
+                        }
+                    }
+                    val finalChunk = cipher.doFinal()
+                    if (finalChunk != null && finalChunk.isNotEmpty()) {
+                        output.write(finalChunk)
+                    }
+                    output.flush()
+                }
+            }
+
+            if (outputPdfFile.exists()) {
+                outputPdfFile.delete()
+            }
+            if (!tempPlain.renameTo(outputPdfFile)) {
+                tempPlain.copyTo(outputPdfFile, overwrite = true)
+                tempPlain.delete()
+            }
+        } catch (t: Throwable) {
+            tempPlain.delete()
+            outputPdfFile.delete()
+            throw t
         }
     }
 
-    private fun deriveAes256Key(passphrase: String, salt: ByteArray): ByteArray {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    internal fun deriveAes256Key(passphrase: String, salt: ByteArray): ByteArray {
+        return try {
             val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
             val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_BITS)
-            return factory.generateSecret(spec).encoded
+            factory.generateSecret(spec).encoded
+        } catch (_: NoSuchAlgorithmException) {
+            pbkdf2HmacSha256(
+                password = passphrase.toByteArray(Charsets.UTF_8),
+                salt = salt,
+                iterations = PBKDF2_ITERATIONS,
+                keyLengthBytes = KEY_BITS / 8,
+            )
         }
-        return pbkdf2HmacSha256(
-            password = passphrase.toByteArray(Charsets.UTF_8),
-            salt = salt,
-            iterations = PBKDF2_ITERATIONS,
-            keyLengthBytes = KEY_BITS / 8,
-        )
     }
 
     private fun pbkdf2HmacSha256(

@@ -24,7 +24,7 @@ data class PdfSearchOutcome(
 
 object PdfTextSearcher {
 
-    const val MAX_INDEX_CHARS = 120_000
+    const val MAX_INDEX_CHARS = 500_000
 
     @Volatile
     private var loaderInitialized = false
@@ -42,12 +42,16 @@ object PdfTextSearcher {
 
     suspend fun extractPagesText(context: Context, pdfFile: File): List<String> = withContext(Dispatchers.IO) {
         ensureInitialized(context)
+        extractPagesTextFromFile(pdfFile)
+    }
+
+    fun extractPagesTextFromFile(pdfFile: File): List<String> {
         val result = mutableListOf<String>()
         val doc = runCatching {
             PDDocument.load(pdfFile, "", MemoryUsageSetting.setupTempFileOnly())
         }.getOrElse {
             runCatching { PDDocument.load(pdfFile) }.getOrNull()
-        } ?: return@withContext emptyList()
+        } ?: return emptyList()
 
         doc.use { document ->
             val count = document.numberOfPages
@@ -66,7 +70,7 @@ object PdfTextSearcher {
                 result.add(normalizeForDisplay(extracted))
             }
         }
-        result
+        return result
     }
 
     fun buildSearchableIndex(pagesText: List<String>, maxChars: Int = MAX_INDEX_CHARS): String {

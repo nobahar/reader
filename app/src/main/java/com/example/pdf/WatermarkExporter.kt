@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -12,9 +13,17 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import com.example.R
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 class WatermarkExporter(private val context: Context) {
@@ -25,22 +34,136 @@ class WatermarkExporter(private val context: Context) {
         watermark: WatermarkConfig,
         password: String?,
     ): Boolean = withContext(Dispatchers.IO) {
+        val tempPdf = File.createTempFile("spdf_export_", ".pdf", context.cacheDir)
         try {
-            val pdfBytes = buildPdfBytes(session, watermark) ?: return@withContext false
-            val encryptedBytes = SpdfCrypto.encryptPdfBytes(pdfBytes, password)
+            val sourcePdf = session.sourcePdfFile?.takeIf { it.exists() && it.length() > 0L }
+
+            val readyPdfFile: File = if (sourcePdf != null) {
+                if (!watermark.enabled) {
+                    // Direct copy preserves 100% original PDF text layer, fonts, and searchability
+                    sourcePdf
+                } else {
+                    PdfTextSearcher.ensureInitialized(context)
+                    val stamped = runCatching {
+                        val logoBitmap = if (watermark.includeLogo) {
+                            BitmapFactory.decodeResource(context.resources, R.drawable.ic_sayan_logo)
+                        } else {
+                            null
+                        }
+                        try {
+                            val imageCache = HashMap<WatermarkImageKey, PDImageXObject>()
+                            stampWatermarkWithPdfBox(
+                                sourcePdf = sourcePdf,
+                                outputPdf = tempPdf,
+                            ) { doc, page, box, targetW, targetH, rotation ->
+                                val key = WatermarkImageKey(targetW, targetH, rotation)
+                                val wmImage = imageCache[key] ?: run {
+                                    val bmp = renderWatermarkOverlayBitmap(
+                                        visualWidthPx = targetW,
+                                        visualHeightPx = targetH,
+                                        rotationDeg = rotation,
+                                        watermark = watermark,
+                                        logoBitmap = logoBitmap,
+                                    ) ?: return@stampWatermarkWithPdfBox false
+                                    try {
+                                        LosslessFactory.createFromImage(doc, bmp).also {
+                                            imageCache[key] = it
+                                        }
+                                    } finally {
+                                        if (!bmp.isRecycled) bmp.recycle()
+                                    }
+                                }
+                                PDPageContentStream(
+                                    doc,
+                                    page,
+                                    PDPageContentStream.AppendMode.APPEND,
+                                    true,
+                                    true,
+                                ).use { contentStream ->
+                                    contentStream.drawImage(
+                                        wmImage,
+                                        box.lowerLeftX,
+                                        box.lowerLeftY,
+                                        box.width,
+                                        box.height,
+                                    )
+                                }
+                                true
+                            }
+                        } finally {
+                            if (logoBitmap != null && !logoBitmap.isRecycled) {
+                                logoBitmap.recycle()
+                            }
+                        }
+                    }.getOrDefault(false)
+
+                    if (stamped && tempPdf.length() > 0L) {
+                        tempPdf
+                    } else {
+                        // Raster fallback only if source PDF cannot be modified by PDFBox
+                        if (!buildRasterPdfFile(session, watermark, tempPdf)) {
+                            return@withContext false
+                        }
+                        tempPdf
+                    }
+                }
+            } else {
+                // Image-only ZIP .spdf sessions have no vector PDF source
+                if (!buildRasterPdfFile(session, watermark, tempPdf)) {
+                    return@withContext false
+                }
+                tempPdf
+            }
+
             context.contentResolver.openOutputStream(targetUri)?.use { outputStream ->
-                outputStream.write(encryptedBytes)
+                SpdfCrypto.encryptFileToStream(
+                    plainPdfFile = readyPdfFile,
+                    outputStream = outputStream,
+                    password = password,
+                )
             } ?: return@withContext false
+
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
+        } finally {
+            tempPdf.delete()
         }
     }
 
-    private suspend fun buildPdfBytes(
+    private fun renderWatermarkOverlayBitmap(
+        visualWidthPx: Int,
+        visualHeightPx: Int,
+        rotationDeg: Int,
+        watermark: WatermarkConfig,
+        logoBitmap: Bitmap?,
+    ): Bitmap? {
+        if (visualWidthPx <= 0 || visualHeightPx <= 0) return null
+        val baseBitmap = Bitmap.createBitmap(visualWidthPx, visualHeightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(baseBitmap)
+        drawWatermark(
+            canvas = canvas,
+            width = visualWidthPx.toFloat(),
+            height = visualHeightPx.toFloat(),
+            watermark = watermark,
+            logoBitmap = logoBitmap,
+        )
+
+        return if (rotationDeg != 0) {
+            val matrix = Matrix().apply { postRotate(-rotationDeg.toFloat()) }
+            Bitmap.createBitmap(baseBitmap, 0, 0, baseBitmap.width, baseBitmap.height, matrix, true).also {
+                if (it !== baseBitmap && !baseBitmap.isRecycled) baseBitmap.recycle()
+            }
+        } else {
+            baseBitmap
+        }
+    }
+
+    private suspend fun buildRasterPdfFile(
         session: DocumentSession,
         watermark: WatermarkConfig,
-    ): ByteArray? {
+        outputPdf: File,
+    ): Boolean {
         val pdfDocument = PdfDocument()
         val logoBitmap: Bitmap? = if (watermark.enabled && watermark.includeLogo) {
             BitmapFactory.decodeResource(context.resources, R.drawable.ic_sayan_logo)
@@ -75,11 +198,12 @@ class WatermarkExporter(private val context: Context) {
                 pdfDocument.finishPage(page)
             }
 
-            val baos = ByteArrayOutputStream()
-            pdfDocument.writeTo(baos)
-            baos.toByteArray()
-        } catch (e: Exception) {
-            null
+            FileOutputStream(outputPdf).use { out ->
+                pdfDocument.writeTo(out)
+            }
+            outputPdf.length() > 0L
+        } catch (_: Exception) {
+            false
         } finally {
             runCatching { pdfDocument.close() }
             if (logoBitmap != null && !logoBitmap.isRecycled) {
@@ -179,6 +303,61 @@ class WatermarkExporter(private val context: Context) {
                     canvas.drawBitmap(logoBitmap, null, dst, logoPaint)
                 }
                 canvas.drawText(label, startX + logoSize + gap, baseY, textPaint)
+            }
+        }
+    }
+
+    companion object {
+        private data class WatermarkImageKey(
+            val widthPx: Int,
+            val heightPx: Int,
+            val rotationDeg: Int,
+        )
+
+        /**
+         * Appends a watermark overlay onto every PDF page via AppendMode.APPEND while keeping
+         * all existing vector text, fonts, and ToUnicode CMaps completely intact for search.
+         */
+        fun stampWatermarkWithPdfBox(
+            sourcePdf: File,
+            outputPdf: File,
+            appendOverlay: (
+                doc: PDDocument,
+                page: PDPage,
+                box: PDRectangle,
+                targetWidthPx: Int,
+                targetHeightPx: Int,
+                rotationDeg: Int,
+            ) -> Boolean,
+        ): Boolean {
+            val document = runCatching {
+                PDDocument.load(sourcePdf, "", MemoryUsageSetting.setupTempFileOnly())
+            }.getOrElse {
+                PDDocument.load(sourcePdf)
+            }
+
+            return document.use { doc ->
+                doc.isAllSecurityToBeRemoved = true
+
+                for (page in doc.pages) {
+                    val box = page.cropBox ?: page.mediaBox ?: continue
+                    if (box.width <= 0f || box.height <= 0f) continue
+
+                    val rotation = ((page.rotation % 360) + 360) % 360
+                    val isSideways = rotation == 90 || rotation == 270
+                    val visualW = if (isSideways) box.height else box.width
+                    val visualH = if (isSideways) box.width else box.height
+
+                    val targetW = 1000
+                    val targetH = (targetW * (visualH / visualW)).roundToInt().coerceIn(200, 2200)
+
+                    if (!appendOverlay(doc, page, box, targetW, targetH, rotation)) {
+                        return@use false
+                    }
+                }
+
+                doc.save(outputPdf)
+                outputPdf.exists() && outputPdf.length() > 0L
             }
         }
     }

@@ -46,6 +46,7 @@ interface DocumentSession : Closeable {
     val isZipSpdfContainer: Boolean
     val isEncryptedSpdf: Boolean
     val isTextSearchSupported: Boolean
+    val sourcePdfFile: File?
 
     suspend fun getPageAspectRatio(pageIndex: Int): Float
     suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap?
@@ -414,6 +415,8 @@ private class PdfRendererSession(
 
     override val pageCount: Int = renderer.pageCount
     override val isTextSearchSupported: Boolean = true
+    override val sourcePdfFile: File?
+        get() = if (closed) null else pdfFile
     private val mutex = Mutex()
     private val textMutex = Mutex()
     private val aspectRatios = FloatArray(pageCount) { -1f }
@@ -520,6 +523,7 @@ private class ImagePagesSession(
     override val isZipSpdfContainer: Boolean = true
     override val isEncryptedSpdf: Boolean = false
     override val isTextSearchSupported: Boolean = false
+    override val sourcePdfFile: File? = null
     private val aspectRatios = FloatArray(pageCount) { -1f }
 
     private val bitmapCache = object : LruCache<Int, Bitmap>(
