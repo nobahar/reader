@@ -156,16 +156,21 @@ class MainActivity : ComponentActivity() {
                                     onToggleSearch = { viewModel.toggleReaderSearch() },
                                     onSearchQueryChange = { viewModel.updateReaderSearchQuery(it) },
                                     onNavigateSearchMatch = { viewModel.navigateReaderSearchMatch(it) },
+                                    onSelectSearchMatch = { viewModel.selectReaderSearchMatch(it) },
                                 )
                             } else {
                                 DockHomeScreen(
                                     uiState = uiState,
                                     onPickFileClick = launchFilePicker,
                                     onOpenRecent = { doc ->
+                                        val queryToPreload = uiState.searchQuery.trim().takeIf {
+                                            it.isNotEmpty() && doc.uriString in uiState.contentMatchedUris
+                                        }
                                         viewModel.openDocument(
                                             uri = Uri.parse(doc.uriString),
                                             takePersistablePermission = true,
                                             fallbackTitle = doc.displayName,
+                                            initialSearchQuery = queryToPreload,
                                         )
                                     },
                                     onTogglePin = { doc -> viewModel.togglePin(doc) },

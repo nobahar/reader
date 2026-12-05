@@ -75,6 +75,21 @@ class ExampleUnitTest {
         assertEquals(1, faMatches.size)
         assertEquals(1, faMatches.first().pageIndex)
         assertTrue(faMatches.first().highlightEnd > faMatches.first().highlightStart)
+
+        // Invisible RLM/ZWSP, Persian digits, spaced glyphs, and visual-order reversed RTL text
+        val trickyPages = listOf(
+            "سال\u200F\u200B ۱۴۰۳ چاپ دوم",
+            "انتشارات س ا ی ا ن",
+            "این کتاب از نایاس منتشر شد",
+        )
+        assertEquals(1, PdfTextSearcher.searchInPages(trickyPages, "سال 1403").size)
+        assertEquals(1, PdfTextSearcher.searchInPages(trickyPages, "سایان").count { it.pageIndex == 1 })
+        assertEquals(1, PdfTextSearcher.searchInPages(trickyPages, "سایان").count { it.pageIndex == 2 })
+
+        // Scanned PDF detection
+        val scannedOutcome = PdfTextSearcher.searchInPagesOutcome(listOf("", "   "), "test")
+        assertFalse(scannedOutcome.hasSelectableText)
+        assertTrue(scannedOutcome.matches.isEmpty())
     }
 
     @Test

@@ -245,6 +245,7 @@ fun DockHomeScreen(
                             DocumentDockCard(
                                 document = document,
                                 language = uiState.language,
+                                isContentMatch = document.uriString in uiState.contentMatchedUris,
                                 onClick = { onOpenRecent(document) },
                                 onTogglePin = { onTogglePin(document) },
                                 onShare = { onShareDocument(document) },
@@ -768,6 +769,7 @@ private fun SearchAndFormatFilters(
 private fun DocumentDockCard(
     document: RecentDocumentEntity,
     language: AppLanguage,
+    isContentMatch: Boolean,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
     onShare: () -> Unit,
@@ -843,6 +845,21 @@ private fun DocumentDockCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (isContentMatch) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(SpdfEmeraldContainer)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dock_content_match_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SpdfEmerald,
+                        )
+                    }
                 }
             }
 

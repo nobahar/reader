@@ -14,4 +14,5 @@ data class RecentDocumentEntity(
     val lastPageIndex: Int = 0,
     val lastOpenedAt: Long,
     val isPinned: Boolean = false,
+    val searchableText: String = "",
 )

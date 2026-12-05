@@ -8,9 +8,9 @@
     <string name="filter_all">All</string>
     <string name="filter_pdf">PDF</string>
     <string name="filter_spdf">SPDF</string>
-    <string name="search_placeholder">Search documents in dock…</string>
+    <string name="search_placeholder">Search file names or text inside docs…</string>
     <string name="empty_title">Your Document Dock is Ready</string>
-    <string name="empty_description">Select .pdf or .spdf files from your phone storage to read with Anti-Screenshot protection, custom watermark, and AES-256 .spdf export.</string>
+    <string name="empty_description">Select .pdf or .spdf files from your phone storage to read with Anti-Screenshot protection, custom watermark, and protected .spdf export.</string>
     <string name="empty_pinned_title">No Pinned Documents Yet</string>
     <string name="empty_pinned_description">Tap the star icon next to any document to pin it for quick access.</string>
     <string name="empty_search_title">No Matches Found</string>
@@ -22,7 +22,7 @@
     <string name="format_badge_pdf">PDF</string>
     <string name="format_badge_spdf">SPDF</string>
     <string name="spdf_container_note">Structured SPDF Document</string>
-    <string name="spdf_aes_note">AES-256 Encrypted SPDF</string>
+    <string name="spdf_aes_note">Protected Encrypted SPDF</string>
     <string name="action_back">Back to Dock</string>
     <string name="action_pin">Pin</string>
     <string name="action_unpin">Unpin</string>
@@ -74,17 +74,17 @@
     <string name="anti_screenshot_badge_on">Anti-Screenshot</string>
     <string name="anti_screenshot_enabled_msg">Anti-Screenshot protection enabled</string>
     <string name="anti_screenshot_disabled_msg">Anti-Screenshot protection disabled</string>
-    <string name="spdf_export_dialog_title">Download Encrypted .SPDF (AES-256)</string>
-    <string name="spdf_export_description">Your document (with active watermark) will be encrypted using AES-256-GCM and saved as a protected .spdf file readable only in Sayan Reader.</string>
-    <string name="spdf_password_optional_label">Custom Password (Optional)</string>
-    <string name="spdf_password_optional_hint">Leave blank for Sayan Reader auto-lock, or set a password.</string>
+    <string name="spdf_export_dialog_title">Download Protected .SPDF</string>
+    <string name="spdf_export_description">Your document (with active watermark) will be encrypted and saved as a protected .spdf file readable only in Sayan Reader.</string>
+    <string name="spdf_password_optional_label">Custom Secret / Password (Optional)</string>
+    <string name="spdf_password_optional_hint">Leave blank for Sayan Reader auto-lock, or enter a custom secret.</string>
     <string name="spdf_export_button">Download .SPDF</string>
-    <string name="spdf_exporting">Encrypting with AES-256 and saving .SPDF…</string>
-    <string name="spdf_export_success">AES-256 encrypted .spdf file saved successfully.</string>
-    <string name="spdf_export_failed">Could not save encrypted .spdf file.</string>
-    <string name="spdf_unlock_title">Unlock Encrypted .SPDF</string>
-    <string name="spdf_unlock_description">This .spdf file is encrypted with AES-256. Enter its password to decrypt and read it.</string>
-    <string name="spdf_password_label">Password</string>
+    <string name="spdf_exporting">Encrypting and saving protected .SPDF…</string>
+    <string name="spdf_export_success">Protected .spdf file saved successfully.</string>
+    <string name="spdf_export_failed">Could not save protected .spdf file.</string>
+    <string name="spdf_unlock_title">Unlock Protected .SPDF</string>
+    <string name="spdf_unlock_description">This .spdf file is protected. Enter its secret password to decrypt and read it.</string>
+    <string name="spdf_password_label">Secret Password</string>
     <string name="spdf_unlock_button">Unlock</string>
     <string name="spdf_wrong_password">Incorrect password. Please try again.</string>
     <string name="settings_title">Settings</string>
@@ -112,4 +112,8 @@
     <string name="reader_search_counter">%1$s / %2$s (Page %3$s)</string>
     <string name="reader_search_prev">Previous match</string>
     <string name="reader_search_next">Next match</string>
+    <string name="reader_search_scanned_pdf">This PDF contains scanned images and has no searchable text layer.</string>
+    <string name="reader_search_page_badge">Page %1$s</string>
+    <string name="reader_search_match_page_banner">Search match • Page %1$s</string>
+    <string name="dock_content_match_badge">Matched inside text</string>
 </resources>

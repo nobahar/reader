@@ -16,15 +16,18 @@ import com.example.pdf.DocumentEngine
 import com.example.pdf.DocumentError
 import com.example.pdf.DocumentSession
 import com.example.pdf.OpenDocumentResult
+import com.example.pdf.PdfTextSearcher
 import com.example.pdf.TextSearchMatch
 import com.example.pdf.WatermarkConfig
 import com.example.pdf.WatermarkExporter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -66,6 +69,7 @@ data class ReaderSearchState(
     val isVisible: Boolean = false,
     val query: String = "",
     val isSearching: Boolean = false,
+    val hasSelectableText: Boolean = true,
     val matches: List<TextSearchMatch> = emptyList(),
     val activeMatchIndex: Int = 0,
     val scrollTrigger: Int = 0,
@@ -110,6 +114,7 @@ data class DocDockUiState(
     val updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
     val allDocuments: List<RecentDocumentEntity> = emptyList(),
     val filteredDocuments: List<RecentDocumentEntity> = emptyList(),
+    val contentMatchedUris: Set<String> = emptySet(),
     val latestDocument: RecentDocumentEntity? = null,
     val dockTab: DockTab = DockTab.ALL,
     val formatFilter: FormatFilter = FormatFilter.ALL,
@@ -185,6 +190,18 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         LibraryFilterState(tab, filter, query)
     }
 
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existingDocs = runCatching { dao.observeAll().first() }.getOrDefault(emptyList())
+            existingDocs.filter { it.searchableText.isBlank() }.forEach { doc ->
+                val indexed = documentEngine.indexUriTextInBackground(Uri.parse(doc.uriString))
+                if (indexed.isNotBlank()) {
+                    dao.updateSearchableText(doc.uriString, indexed)
+                }
+            }
+        }
+    }
+
     val uiState: StateFlow<DocDockUiState> = combine(
         dao.observeAll(),
         settingsFlow,
@@ -201,11 +218,26 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
             FormatFilter.SPDF -> tabDocs.filter { it.extension.equals("spdf", ignoreCase = true) }
         }
         val trimmedQuery = filters.searchQuery.trim()
+        val normalizedQuery = PdfTextSearcher.normalizeForSearch(trimmedQuery)
+        val spacelessQuery = normalizedQuery.replace(" ", "")
+        val reversedQuery = if (normalizedQuery.length >= 2) normalizedQuery.reversed() else ""
+        val contentMatched = mutableSetOf<String>()
+
         val finalDocs = if (trimmedQuery.isEmpty()) {
             formatDocs
         } else {
-            formatDocs.filter {
-                it.displayName.contains(trimmedQuery, ignoreCase = true)
+            formatDocs.filter { doc ->
+                val nameMatch = doc.displayName.contains(trimmedQuery, ignoreCase = true) ||
+                    (normalizedQuery.isNotEmpty() && PdfTextSearcher.normalizeForSearch(doc.displayName).contains(normalizedQuery))
+                val contentMatch = normalizedQuery.isNotEmpty() && doc.searchableText.isNotEmpty() && (
+                    doc.searchableText.contains(normalizedQuery) ||
+                        (spacelessQuery.length >= 2 && doc.searchableText.replace(" ", "").contains(spacelessQuery)) ||
+                        (reversedQuery.isNotEmpty() && doc.searchableText.contains(reversedQuery))
+                    )
+                if (contentMatch) {
+                    contentMatched.add(doc.uriString)
+                }
+                nameMatch || contentMatch
             }
         }
         DocDockUiState(
@@ -218,6 +250,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
             updateCheckState = settings.updateCheckState,
             allDocuments = docs,
             filteredDocuments = finalDocs,
+            contentMatchedUris = contentMatched,
             latestDocument = docs.maxByOrNull { it.lastOpenedAt },
             dockTab = filters.dockTab,
             formatFilter = filters.formatFilter,
@@ -306,6 +339,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
         takePersistablePermission: Boolean = true,
         fallbackTitle: String? = null,
         password: String? = null,
+        initialSearchQuery: String? = null,
     ) {
         viewModelScope.launch {
             if (takePersistablePermission) {
@@ -337,13 +371,39 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
                             lastPageIndex = resumePage,
                             lastOpenedAt = now,
                             isPinned = existing?.isPinned ?: false,
+                            searchableText = existing?.searchableText.orEmpty(),
                         )
                     )
+                    val preQuery = initialSearchQuery?.trim()?.takeIf { it.isNotEmpty() }
                     readerState.value = ReaderState.Open(
                         session = session,
                         currentPage = resumePage,
                         initialScrollPage = resumePage,
+                        searchState = if (preQuery != null) {
+                            ReaderSearchState(
+                                isVisible = true,
+                                query = preQuery,
+                                isSearching = session.isTextSearchSupported,
+                            )
+                        } else {
+                            ReaderSearchState()
+                        },
                     )
+
+                    if (preQuery != null && session.isTextSearchSupported) {
+                        updateReaderSearchQuery(preQuery)
+                    }
+
+                    // Index document text in background for future dock-level content search
+                    // (Do not persist plain text for custom-password-protected SPDF files)
+                    if (password.isNullOrEmpty() && session.isTextSearchSupported) {
+                        launch(Dispatchers.IO) {
+                            val indexed = session.extractSearchableIndex()
+                            if (indexed.isNotBlank() && indexed != existing?.searchableText) {
+                                dao.updateSearchableText(uri.toString(), indexed)
+                            }
+                        }
+                    }
                 }
 
                 is OpenDocumentResult.PasswordRequired -> {
@@ -429,16 +489,21 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
 
         val targetSession = current.session
         readerSearchJob = viewModelScope.launch {
-            delay(220)
-            val matches = targetSession.searchText(query)
+            delay(200)
+            val outcome = targetSession.searchText(query)
             readerState.update { state ->
                 if (state is ReaderState.Open && state.session === targetSession) {
                     state.copy(
                         searchState = state.searchState.copy(
                             isSearching = false,
-                            matches = matches,
+                            hasSelectableText = outcome.hasSelectableText,
+                            matches = outcome.matches,
                             activeMatchIndex = 0,
-                            scrollTrigger = if (matches.isNotEmpty()) state.searchState.scrollTrigger + 1 else state.searchState.scrollTrigger,
+                            scrollTrigger = if (outcome.matches.isNotEmpty()) {
+                                state.searchState.scrollTrigger + 1
+                            } else {
+                                state.searchState.scrollTrigger
+                            },
                         )
                     )
                 } else {
@@ -456,6 +521,21 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
                 state.copy(
                     searchState = state.searchState.copy(
                         activeMatchIndex = nextIdx,
+                        scrollTrigger = state.searchState.scrollTrigger + 1,
+                    )
+                )
+            } else {
+                state
+            }
+        }
+    }
+
+    fun selectReaderSearchMatch(index: Int) {
+        readerState.update { state ->
+            if (state is ReaderState.Open && index in state.searchState.matches.indices) {
+                state.copy(
+                    searchState = state.searchState.copy(
+                        activeMatchIndex = index,
                         scrollTrigger = state.searchState.scrollTrigger + 1,
                     )
                 )

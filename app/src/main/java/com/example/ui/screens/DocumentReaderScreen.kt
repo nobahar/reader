@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,8 +34,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -84,6 +89,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -98,6 +105,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,10 +152,16 @@ fun DocumentReaderScreen(
     onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onNavigateSearchMatch: (Int) -> Unit,
+    onSelectSearchMatch: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = true) {
-        onClose()
+        val openState = readerState as? ReaderState.Open
+        if (openState?.searchState?.isVisible == true) {
+            onToggleSearch()
+        } else {
+            onClose()
+        }
     }
 
     when (readerState) {
@@ -200,6 +214,7 @@ fun DocumentReaderScreen(
                 onToggleSearch = onToggleSearch,
                 onSearchQueryChange = onSearchQueryChange,
                 onNavigateSearchMatch = onNavigateSearchMatch,
+                onSelectSearchMatch = onSelectSearchMatch,
                 modifier = modifier,
             )
         }
@@ -227,6 +242,7 @@ private fun ReaderOpenContent(
     onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onNavigateSearchMatch: (Int) -> Unit,
+    onSelectSearchMatch: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val session = state.session
@@ -251,10 +267,15 @@ private fun ReaderOpenContent(
         }
     }
 
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
     LaunchedEffect(state.searchState.scrollTrigger) {
         val search = state.searchState
         val activeMatch = search.matches.getOrNull(search.activeMatchIndex)
         if (search.scrollTrigger > 0 && activeMatch != null) {
+            scale = 1f
+            offset = Offset.Zero
             listState.animateScrollToItem(activeMatch.pageIndex)
         }
     }
@@ -266,9 +287,6 @@ private fun ReaderOpenContent(
     LaunchedEffect(visiblePageIndex) {
         onPageVisible(visiblePageIndex)
     }
-
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
 
     val canvasBackground = when (state.readingMode) {
         ReadingMode.LIGHT -> Color(0xFFE7E2D8)
@@ -329,11 +347,17 @@ private fun ReaderOpenContent(
 
         val activeMatchPage = state.searchState.matches.getOrNull(state.searchState.activeMatchIndex)?.pageIndex
 
+        val topPadding = when {
+            state.searchState.isVisible && state.searchState.matches.isNotEmpty() -> 310.dp
+            state.searchState.isVisible -> 200.dp
+            else -> 88.dp
+        }
+
         LazyColumn(
             state = listState,
             userScrollEnabled = scale <= 1.05f,
             contentPadding = PaddingValues(
-                top = if (state.searchState.isVisible) 210.dp else 88.dp,
+                top = topPadding,
                 bottom = 112.dp,
                 start = 12.dp,
                 end = 12.dp,
@@ -377,6 +401,7 @@ private fun ReaderOpenContent(
                     watermarkConfig = watermarkConfig,
                     isDarkSurface = state.readingMode == ReadingMode.DARK,
                     isSearchMatchedPage = state.searchState.isVisible && activeMatchPage == pageIndex,
+                    language = language,
                 )
             }
         }
@@ -523,6 +548,7 @@ private fun ReaderOpenContent(
                         onQueryChange = onSearchQueryChange,
                         onPrevMatch = { onNavigateSearchMatch(-1) },
                         onNextMatch = { onNavigateSearchMatch(1) },
+                        onSelectMatch = onSelectSearchMatch,
                         onCloseSearch = onToggleSearch,
                     )
                 }
@@ -604,6 +630,23 @@ private fun ReaderOpenContent(
                                 Icons.AutoMirrored.Rounded.KeyboardArrowRight
                             },
                             contentDescription = null,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onToggleSearch,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("bottom_reader_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.reader_search_cd),
+                            tint = if (state.searchState.isVisible) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
 
@@ -914,8 +957,15 @@ private fun ReaderSearchPanel(
     onQueryChange: (String) -> Unit,
     onPrevMatch: () -> Unit,
     onNextMatch: () -> Unit,
+    onSelectMatch: (Int) -> Unit,
     onCloseSearch: () -> Unit,
 ) {
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
@@ -959,9 +1009,16 @@ private fun ReaderSearchPanel(
                         }
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (searchState.matches.isNotEmpty()) onNextMatch()
+                        }
+                    ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(focusRequester)
                         .testTag("reader_search_input"),
                 )
 
@@ -1010,51 +1067,109 @@ private fun ReaderSearchPanel(
                 }
             } else if (searchState.query.isNotBlank() && searchState.matches.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.reader_search_no_results),
+                    text = stringResource(
+                        if (searchState.hasSelectableText) {
+                            R.string.reader_search_no_results
+                        } else {
+                            R.string.reader_search_scanned_pdf
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (searchState.hasSelectableText) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    },
                 )
             } else if (searchState.matches.isNotEmpty()) {
                 val activeMatch = searchState.matches.getOrNull(searchState.activeMatchIndex)
                 if (activeMatch != null) {
-                    val counterText = stringResource(
-                        R.string.reader_search_counter,
-                        (searchState.activeMatchIndex + 1).localizeDigits(language),
-                        searchState.matches.size.localizeDigits(language),
-                        (activeMatch.pageIndex + 1).localizeDigits(language),
-                    )
                     Text(
-                        text = counterText,
+                        text = stringResource(
+                            R.string.reader_search_counter,
+                            (searchState.activeMatchIndex + 1).localizeDigits(language),
+                            searchState.matches.size.localizeDigits(language),
+                            (activeMatch.pageIndex + 1).localizeDigits(language),
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    val highlightBg = MaterialTheme.colorScheme.primaryContainer
-                    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
-                    val annotatedSnippet = remember(activeMatch) {
-                        buildAnnotatedString {
-                            val text = activeMatch.snippet
-                            val s = activeMatch.highlightStart.coerceIn(0, text.length)
-                            val e = activeMatch.highlightEnd.coerceIn(s, text.length)
-                            append(text.substring(0, s))
-                            withStyle(
-                                SpanStyle(
-                                    background = highlightBg,
-                                    color = highlightFg,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            ) {
-                                append(text.substring(s, e))
+                }
+
+                val highlightBg = MaterialTheme.colorScheme.primaryContainer
+                val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 148.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    itemsIndexed(searchState.matches) { idx, match ->
+                        val isActive = idx == searchState.activeMatchIndex
+                        val annotatedSnippet = remember(match, highlightBg, highlightFg) {
+                            buildAnnotatedString {
+                                val text = match.snippet
+                                val s = match.highlightStart.coerceIn(0, text.length)
+                                val e = match.highlightEnd.coerceIn(s, text.length)
+                                append(text.substring(0, s))
+                                withStyle(
+                                    SpanStyle(
+                                        background = highlightBg,
+                                        color = highlightFg,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                ) {
+                                    append(text.substring(s, e))
+                                }
+                                append(text.substring(e))
                             }
-                            append(text.substring(e))
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isActive) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = if (isActive) {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                            } else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectMatch(idx) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.reader_search_page_badge,
+                                            (match.pageIndex + 1).localizeDigits(language),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    )
+                                }
+                                Text(
+                                    text = annotatedSnippet,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
-                    Text(
-                        text = annotatedSnippet,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }
@@ -1070,6 +1185,7 @@ private fun DocumentPageCard(
     watermarkConfig: WatermarkConfig,
     isDarkSurface: Boolean,
     isSearchMatchedPage: Boolean,
+    language: AppLanguage,
 ) {
     val aspectRatio by produceState(initialValue = 0.707f, session, pageIndex) {
         value = session.getPageAspectRatio(pageIndex)
@@ -1117,6 +1233,27 @@ private fun DocumentPageCard(
                 isDarkSurface = isDarkSurface,
                 modifier = Modifier.fillMaxSize(),
             )
+
+            if (isSearchMatchedPage) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.reader_search_match_page_banner,
+                            (pageIndex + 1).localizeDigits(language),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
         }
     }
 }

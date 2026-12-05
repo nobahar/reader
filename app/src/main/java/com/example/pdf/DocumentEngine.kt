@@ -49,7 +49,8 @@ interface DocumentSession : Closeable {
 
     suspend fun getPageAspectRatio(pageIndex: Int): Float
     suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap?
-    suspend fun searchText(query: String): List<TextSearchMatch>
+    suspend fun searchText(query: String): PdfSearchOutcome
+    suspend fun extractSearchableIndex(): String
 }
 
 sealed interface OpenDocumentResult {
@@ -99,7 +100,7 @@ class DocumentEngine(private val context: Context) {
             val headerBytes = ByteArray(minOf(4096, rawFile.length().toInt()))
             FileInputStream(rawFile).use { it.read(headerBytes) }
 
-            // 1. Check for AES-256 encrypted SPDF1 container first
+            // 1. Check for protected SPDF1 container first
             val spdfMode = SpdfCrypto.inspectMode(headerBytes)
             if (spdfMode != SpdfCrypto.HeaderMode.NONE) {
                 if (spdfMode == SpdfCrypto.HeaderMode.CUSTOM_PASSWORD && password.isNullOrEmpty()) {
@@ -254,6 +255,57 @@ class DocumentEngine(private val context: Context) {
             OpenDocumentResult.Failure(DocumentError.PASSWORD_PROTECTED)
         } catch (e: Exception) {
             OpenDocumentResult.Failure(DocumentError.CORRUPT_OR_UNREADABLE)
+        }
+    }
+
+    /**
+     * Background helper used to index unencrypted PDFs or app-protected SPDFs already in the dock.
+     */
+    suspend fun indexUriTextInBackground(uri: Uri): String = withContext(Dispatchers.IO) {
+        val tempFile = File(context.cacheDir, "bg_index_${uri.toString().hashCode()}.bin")
+        val outPdf = File(context.cacheDir, "bg_index_${uri.toString().hashCode()}.pdf")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+            } ?: return@withContext ""
+            if (tempFile.length() == 0L) return@withContext ""
+
+            val header = ByteArray(minOf(4096, tempFile.length().toInt()))
+            FileInputStream(tempFile).use { it.read(header) }
+
+            val mode = SpdfCrypto.inspectMode(header)
+            val pdfToRead: File? = when (mode) {
+                SpdfCrypto.HeaderMode.CUSTOM_PASSWORD -> null // Never persist plain text of password-locked files
+                SpdfCrypto.HeaderMode.APP_PROTECTED -> {
+                    runCatching {
+                        SpdfCrypto.decryptFileToFile(tempFile, outPdf, null)
+                        outPdf
+                    }.getOrNull()
+                }
+                SpdfCrypto.HeaderMode.NONE -> {
+                    val pdfOffset = findPdfHeaderOffset(header)
+                    if (pdfOffset >= 0) {
+                        if (pdfOffset == 0) {
+                            tempFile
+                        } else {
+                            FileInputStream(tempFile).use { input ->
+                                input.skip(pdfOffset.toLong())
+                                FileOutputStream(outPdf).use { output -> input.copyTo(output) }
+                            }
+                            outPdf
+                        }
+                    } else null
+                }
+            }
+
+            if (pdfToRead == null) return@withContext ""
+            val pages = PdfTextSearcher.extractPagesText(context, pdfToRead)
+            PdfTextSearcher.buildSearchableIndex(pages)
+        } catch (_: Exception) {
+            ""
+        } finally {
+            tempFile.delete()
+            outPdf.delete()
         }
     }
 
@@ -427,14 +479,27 @@ private class PdfRendererSession(
         }
     }
 
-    override suspend fun searchText(query: String): List<TextSearchMatch> {
-        if (closed) return emptyList()
-        val pages = cachedPagesText ?: textMutex.withLock {
-            cachedPagesText ?: PdfTextSearcher.extractPagesText(appContext, pdfFile).also {
-                cachedPagesText = it
+    override suspend fun searchText(query: String): PdfSearchOutcome {
+        if (closed) return PdfSearchOutcome(emptyList(), hasSelectableText = true)
+        val pages = ensurePagesTextExtracted()
+        return PdfTextSearcher.searchInPagesOutcome(pages, query)
+    }
+
+    override suspend fun extractSearchableIndex(): String {
+        if (closed) return ""
+        val pages = ensurePagesTextExtracted()
+        return PdfTextSearcher.buildSearchableIndex(pages)
+    }
+
+    private suspend fun ensurePagesTextExtracted(): List<String> {
+        cachedPagesText?.let { return it }
+        return textMutex.withLock {
+            cachedPagesText ?: PdfTextSearcher.extractPagesText(appContext, pdfFile).also { extracted ->
+                if (extracted.isNotEmpty()) {
+                    cachedPagesText = extracted
+                }
             }
         }
-        return PdfTextSearcher.searchInPages(pages, query)
     }
 
     override fun close() {
@@ -497,7 +562,10 @@ private class ImagePagesSession(
         }
     }
 
-    override suspend fun searchText(query: String): List<TextSearchMatch> = emptyList()
+    override suspend fun searchText(query: String): PdfSearchOutcome =
+        PdfSearchOutcome(emptyList(), hasSelectableText = false)
+
+    override suspend fun extractSearchableIndex(): String = ""
 
     override fun close() {
         bitmapCache.evictAll()
