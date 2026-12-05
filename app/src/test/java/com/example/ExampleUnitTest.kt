@@ -116,7 +116,10 @@ class ExampleUnitTest {
             GitHubUpdateChecker.normalizeRepoSlug("https://github.com/sayan-press/sayan-reader/"),
         )
         assertTrue(GitHubUpdateChecker.isNewerVersion("v1.0.5", "1.0"))
+        assertTrue(GitHubUpdateChecker.isNewerVersion("v1.0.9", "1.0.8"))
         assertFalse(GitHubUpdateChecker.isNewerVersion("v1.0", "1.0"))
+        assertFalse(GitHubUpdateChecker.isNewerVersion("v1.0.2", "1.0.2"))
+        assertFalse(GitHubUpdateChecker.isNewerVersion("v1.0.8", "1.0.8"))
     }
 
     @Test

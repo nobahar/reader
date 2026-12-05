@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrandingWatermark
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -166,7 +167,7 @@ fun SettingsDialog(
                 Text(
                     text = stringResource(
                         R.string.settings_version_format,
-                        BuildConfig.VERSION_NAME.localizeDigits(language),
+                        BuildConfig.VERSION_NAME,
                     ),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
@@ -279,27 +280,42 @@ private fun UpdateReleaseCard(
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (release.isNewer) SpdfEmeraldContainer else MaterialTheme.colorScheme.surfaceVariant,
+            containerColor = SpdfEmeraldContainer,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, SpdfEmerald.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_update_result_card"),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = if (release.isNewer) {
-                    stringResource(R.string.settings_update_available, release.tagName)
-                } else {
-                    stringResource(
-                        R.string.settings_up_to_date,
-                        BuildConfig.VERSION_NAME.localizeDigits(language),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!release.isNewer) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = SpdfEmerald,
+                        modifier = Modifier.size(20.dp),
                     )
-                },
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = if (release.isNewer) SpdfEmerald else MaterialTheme.colorScheme.onSurface,
-            )
+                }
+                Text(
+                    text = if (release.isNewer) {
+                        stringResource(R.string.settings_update_available, release.tagName)
+                    } else {
+                        stringResource(
+                            R.string.settings_up_to_date,
+                            BuildConfig.VERSION_NAME,
+                        )
+                    },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = SpdfEmerald,
+                )
+            }
 
             if (release.releaseNotes.isNotBlank()) {
                 Text(

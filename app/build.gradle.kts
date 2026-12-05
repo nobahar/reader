@@ -16,8 +16,16 @@ android {
     applicationId = "com.aistudio.docdock.mvrkpx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    val resolvedVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
+      ?: ciRunNumber
+      ?: 2
+    val resolvedVersionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() }
+      ?: ciRunNumber?.let { "1.0.$it" }
+      ?: "1.0.2"
+
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

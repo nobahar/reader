@@ -154,6 +154,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onToggleSearch = { viewModel.toggleReaderSearch() },
+                                    onCloseSearch = { viewModel.closeReaderSearch() },
+                                    onSetSearchExpanded = { viewModel.setReaderSearchExpanded(it) },
                                     onSearchQueryChange = { viewModel.updateReaderSearchQuery(it) },
                                     onNavigateSearchMatch = { viewModel.navigateReaderSearchMatch(it) },
                                     onSelectSearchMatch = { viewModel.selectReaderSearchMatch(it) },

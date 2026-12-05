@@ -48,6 +48,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -100,6 +102,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -150,6 +154,8 @@ fun DocumentReaderScreen(
     onClearExportStatus: () -> Unit,
     onShareCurrent: () -> Unit,
     onToggleSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onSetSearchExpanded: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onNavigateSearchMatch: (Int) -> Unit,
     onSelectSearchMatch: (Int) -> Unit,
@@ -158,7 +164,7 @@ fun DocumentReaderScreen(
     BackHandler(enabled = true) {
         val openState = readerState as? ReaderState.Open
         if (openState?.searchState?.isVisible == true) {
-            onToggleSearch()
+            onCloseSearch()
         } else {
             onClose()
         }
@@ -212,6 +218,8 @@ fun DocumentReaderScreen(
                 onClearExportStatus = onClearExportStatus,
                 onShareCurrent = onShareCurrent,
                 onToggleSearch = onToggleSearch,
+                onCloseSearch = onCloseSearch,
+                onSetSearchExpanded = onSetSearchExpanded,
                 onSearchQueryChange = onSearchQueryChange,
                 onNavigateSearchMatch = onNavigateSearchMatch,
                 onSelectSearchMatch = onSelectSearchMatch,
@@ -240,6 +248,8 @@ private fun ReaderOpenContent(
     onClearExportStatus: () -> Unit,
     onShareCurrent: () -> Unit,
     onToggleSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onSetSearchExpanded: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onNavigateSearchMatch: (Int) -> Unit,
     onSelectSearchMatch: (Int) -> Unit,
@@ -348,8 +358,9 @@ private fun ReaderOpenContent(
         val activeMatchPage = state.searchState.matches.getOrNull(state.searchState.activeMatchIndex)?.pageIndex
 
         val topPadding = when {
-            state.searchState.isVisible && state.searchState.matches.isNotEmpty() -> 310.dp
-            state.searchState.isVisible -> 200.dp
+            state.searchState.isVisible && state.searchState.isExpanded && state.searchState.matches.isNotEmpty() -> 240.dp
+            state.searchState.isVisible && state.searchState.isExpanded -> 168.dp
+            state.searchState.isVisible -> 128.dp
             else -> 88.dp
         }
 
@@ -420,122 +431,116 @@ private fun ReaderOpenContent(
                 modifier = Modifier.widthIn(max = 760.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    tonalElevation = 6.dp,
-                    shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                AnimatedVisibility(visible = state.showControls || state.searchState.isExpanded) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
-                        IconButton(
-                            onClick = onClose,
+                        Row(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_back_button"),
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 4.dp),
-                        ) {
-                            Text(
-                                text = session.metadata.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            IconButton(
+                                onClick = onClose,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reader_back_button"),
                             ) {
-                                FormatBadge(format = session.metadata.format)
-                                if (antiScreenshotEnabled) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back),
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 4.dp),
+                            ) {
+                                Text(
+                                    text = session.metadata.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    FormatBadge(format = session.metadata.format)
+                                    if (antiScreenshotEnabled) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VerifiedUser,
+                                            contentDescription = stringResource(R.string.anti_screenshot_badge_on),
+                                            tint = SpdfEmerald,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            IconButton(
+                                onClick = onToggleSearch,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reader_search_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.reader_search_cd),
+                                    tint = if (state.searchState.isVisible) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
+
+                            IconButton(
+                                enabled = state.exportStatus != ExportStatus.EXPORTING,
+                                onClick = { onShowExportSpdfDialog(true) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reader_download_spdf_button"),
+                            ) {
+                                if (state.exportStatus == ExportStatus.EXPORTING) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
                                     Icon(
-                                        imageVector = Icons.Rounded.VerifiedUser,
-                                        contentDescription = stringResource(R.string.anti_screenshot_badge_on),
-                                        tint = SpdfEmerald,
-                                        modifier = Modifier.size(15.dp),
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = stringResource(R.string.action_download_spdf),
+                                        tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                Text(
-                                    text = stringResource(
-                                        R.string.pages_count_format,
-                                        session.pageCount,
-                                    ).localizeDigits(language),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
-                        }
 
-                        IconButton(
-                            onClick = onToggleSearch,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_search_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.reader_search_cd),
-                                tint = if (state.searchState.isVisible) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                        }
-
-                        IconButton(
-                            enabled = state.exportStatus != ExportStatus.EXPORTING,
-                            onClick = { onShowExportSpdfDialog(true) },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_download_spdf_button"),
-                        ) {
-                            if (state.exportStatus == ExportStatus.EXPORTING) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
+                            IconButton(
+                                onClick = onShareCurrent,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = stringResource(R.string.action_download_spdf),
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = stringResource(R.string.action_share),
                                 )
                             }
-                        }
 
-                        IconButton(
-                            onClick = onShareCurrent,
-                            modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = stringResource(R.string.action_share),
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onShowInfoDialog(true) },
-                            modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = stringResource(R.string.action_info),
-                            )
+                            IconButton(
+                                onClick = { onShowInfoDialog(true) },
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = stringResource(R.string.action_info),
+                                )
+                            }
                         }
                     }
                 }
@@ -549,7 +554,9 @@ private fun ReaderOpenContent(
                         onPrevMatch = { onNavigateSearchMatch(-1) },
                         onNextMatch = { onNavigateSearchMatch(1) },
                         onSelectMatch = onSelectSearchMatch,
-                        onCloseSearch = onToggleSearch,
+                        onExpandSearch = { onSetSearchExpanded(true) },
+                        onCollapseSearch = { onSetSearchExpanded(false) },
+                        onCloseSearch = onCloseSearch,
                     )
                 }
             }
@@ -958,16 +965,124 @@ private fun ReaderSearchPanel(
     onPrevMatch: () -> Unit,
     onNextMatch: () -> Unit,
     onSelectMatch: (Int) -> Unit,
+    onExpandSearch: () -> Unit,
+    onCollapseSearch: () -> Unit,
     onCloseSearch: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+    if (!searchState.isExpanded) {
+        val activeMatch = searchState.matches.getOrNull(searchState.activeMatchIndex)
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 8.dp,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("reader_search_collapsed_bar"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onExpandSearch() }
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (activeMatch != null) {
+                            stringResource(
+                                R.string.reader_search_collapsed_summary,
+                                searchState.query,
+                                (searchState.activeMatchIndex + 1).localizeDigits(language),
+                                searchState.matches.size.localizeDigits(language),
+                                (activeMatch.pageIndex + 1).localizeDigits(language),
+                            )
+                        } else {
+                            searchState.query
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (searchState.matches.size > 1) {
+                    IconButton(
+                        onClick = onPrevMatch,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = stringResource(R.string.reader_search_prev),
+                        )
+                    }
+                    IconButton(
+                        onClick = onNextMatch,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.reader_search_next),
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onExpandSearch,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("reader_search_expand_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = stringResource(R.string.reader_search_expand),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                IconButton(
+                    onClick = onCloseSearch,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("reader_search_close_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.action_clear_search),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    LaunchedEffect(searchState.isExpanded) {
+        if (searchState.isExpanded) {
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
         tonalElevation = 8.dp,
         shadowElevation = 8.dp,
@@ -975,12 +1090,12 @@ private fun ReaderSearchPanel(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedTextField(
@@ -1000,7 +1115,13 @@ private fun ReaderSearchPanel(
                     },
                     trailingIcon = {
                         IconButton(onClick = {
-                            if (searchState.query.isNotEmpty()) onQueryChange("") else onCloseSearch()
+                            if (searchState.query.isNotEmpty()) {
+                                onQueryChange("")
+                            } else {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                onCloseSearch()
+                            }
                         }) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -1012,7 +1133,11 @@ private fun ReaderSearchPanel(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
                         onSearch = {
-                            if (searchState.matches.isNotEmpty()) onNextMatch()
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            if (searchState.matches.isNotEmpty()) {
+                                onSelectMatch(searchState.activeMatchIndex)
+                            }
                         }
                     ),
                     shape = RoundedCornerShape(14.dp),
@@ -1083,17 +1208,39 @@ private fun ReaderSearchPanel(
                 )
             } else if (searchState.matches.isNotEmpty()) {
                 val activeMatch = searchState.matches.getOrNull(searchState.activeMatchIndex)
-                if (activeMatch != null) {
-                    Text(
-                        text = stringResource(
-                            R.string.reader_search_counter,
-                            (searchState.activeMatchIndex + 1).localizeDigits(language),
-                            searchState.matches.size.localizeDigits(language),
-                            (activeMatch.pageIndex + 1).localizeDigits(language),
-                        ),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    if (activeMatch != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.reader_search_counter,
+                                (searchState.activeMatchIndex + 1).localizeDigits(language),
+                                searchState.matches.size.localizeDigits(language),
+                                (activeMatch.pageIndex + 1).localizeDigits(language),
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            onCollapseSearch()
+                        },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("reader_search_collapse_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandLess,
+                            contentDescription = stringResource(R.string.reader_search_collapse),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 val highlightBg = MaterialTheme.colorScheme.primaryContainer
@@ -1102,8 +1249,8 @@ private fun ReaderSearchPanel(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 148.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .heightIn(max = 116.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     itemsIndexed(searchState.matches) { idx, match ->
                         val isActive = idx == searchState.activeMatchIndex
@@ -1127,7 +1274,7 @@ private fun ReaderSearchPanel(
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = if (isActive) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
                             } else {
@@ -1138,15 +1285,19 @@ private fun ReaderSearchPanel(
                             } else null,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSelectMatch(idx) },
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    onSelectMatch(idx)
+                                },
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(7.dp),
                                     color = MaterialTheme.colorScheme.primary,
                                 ) {
                                     Text(
@@ -1156,14 +1307,14 @@ private fun ReaderSearchPanel(
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
                                 Text(
                                     text = annotatedSnippet,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )

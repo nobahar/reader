@@ -67,6 +67,7 @@ sealed interface UpdateCheckState {
 
 data class ReaderSearchState(
     val isVisible: Boolean = false,
+    val isExpanded: Boolean = true,
     val query: String = "",
     val isSearching: Boolean = false,
     val hasSelectableText: Boolean = true,
@@ -432,17 +433,46 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleReaderSearch() {
+        val current = readerState.value as? ReaderState.Open ?: return
+        if (!current.searchState.isVisible) {
+            readerSearchJob?.cancel()
+            readerState.update { state ->
+                if (state is ReaderState.Open) {
+                    state.copy(
+                        showControls = true,
+                        searchState = state.searchState.copy(
+                            isVisible = true,
+                            isExpanded = true,
+                        ),
+                    )
+                } else {
+                    state
+                }
+            }
+        } else if (!current.searchState.isExpanded) {
+            setReaderSearchExpanded(true)
+        } else {
+            closeReaderSearch()
+        }
+    }
+
+    fun closeReaderSearch() {
         readerSearchJob?.cancel()
         readerState.update { state ->
             if (state is ReaderState.Open) {
-                val nextVisible = !state.searchState.isVisible
+                state.copy(searchState = ReaderSearchState())
+            } else {
+                state
+            }
+        }
+    }
+
+    fun setReaderSearchExpanded(expanded: Boolean) {
+        readerState.update { state ->
+            if (state is ReaderState.Open && state.searchState.isVisible) {
                 state.copy(
-                    showControls = if (nextVisible) true else state.showControls,
-                    searchState = if (nextVisible) {
-                        state.searchState.copy(isVisible = true)
-                    } else {
-                        ReaderSearchState()
-                    },
+                    showControls = if (expanded) true else state.showControls,
+                    searchState = state.searchState.copy(isExpanded = expanded),
                 )
             } else {
                 state
@@ -459,6 +489,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
                 if (state is ReaderState.Open) {
                     state.copy(
                         searchState = state.searchState.copy(
+                            isExpanded = true,
                             query = query,
                             isSearching = false,
                             matches = emptyList(),
@@ -476,6 +507,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
             if (state is ReaderState.Open) {
                 state.copy(
                     searchState = state.searchState.copy(
+                        isExpanded = true,
                         query = query,
                         isSearching = current.session.isTextSearchSupported,
                     )
@@ -535,6 +567,7 @@ class DocDockViewModel(application: Application) : AndroidViewModel(application)
             if (state is ReaderState.Open && index in state.searchState.matches.indices) {
                 state.copy(
                     searchState = state.searchState.copy(
+                        isExpanded = false,
                         activeMatchIndex = index,
                         scrollTrigger = state.searchState.scrollTrigger + 1,
                     )

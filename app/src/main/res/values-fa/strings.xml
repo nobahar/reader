@@ -98,7 +98,7 @@
     <string name="settings_check_update">بررسی بروزرسانی از گیت‌هاب</string>
     <string name="settings_checking_progress">در حال دریافت از گیت‌هاب (%1$s٪)…</string>
     <string name="settings_update_available">نسخه جدید %1$s در گیت‌هاب منتشر شده است!</string>
-    <string name="settings_up_to_date">شما از آخرین نسخه (v%1$s) استفاده می‌کنید.</string>
+    <string name="settings_up_to_date">شما از آخرین ورژن (v%1$s) استفاده می‌کنید.</string>
     <string name="settings_open_release">دریافت نسخه جدید از گیت‌هاب</string>
     <string name="settings_update_repo_missing">لطفاً ابتدا نام مخزن گیت‌هاب (owner/repo) را وارد کنید.</string>
     <string name="settings_update_not_found">هنوز هیچ Release برای این مخزن در گیت‌هاب ثبت نشده است.</string>
@@ -112,6 +112,9 @@
     <string name="reader_search_counter">%1$s از %2$s (صفحه %3$s)</string>
     <string name="reader_search_prev">نتیجه قبلی</string>
     <string name="reader_search_next">نتیجه بعدی</string>
+    <string name="reader_search_expand">نمایش نتایج جستجو</string>
+    <string name="reader_search_collapse">جمع کردن جستجو</string>
+    <string name="reader_search_collapsed_summary">%1$s • %2$s از %3$s (ص %4$s)</string>
     <string name="reader_search_scanned_pdf">این فایل PDF اسکن‌شده یا تصویری است و متن قابل جستجو ندارد.</string>
     <string name="reader_search_page_badge">صفحه %1$s</string>
     <string name="reader_search_match_page_banner">نتیجه جستجو • صفحه %1$s</string>

@@ -98,7 +98,7 @@
     <string name="settings_check_update">Check for Updates</string>
     <string name="settings_checking_progress">Checking GitHub (%1$s%%)…</string>
     <string name="settings_update_available">New version %1$s is available on GitHub!</string>
-    <string name="settings_up_to_date">You are on the latest version (v%1$s).</string>
+    <string name="settings_up_to_date">You are using the latest version (v%1$s).</string>
     <string name="settings_open_release">Open Release on GitHub</string>
     <string name="settings_update_repo_missing">Please enter your GitHub repository (owner/repo) first.</string>
     <string name="settings_update_not_found">No releases found for this repository yet.</string>
@@ -112,6 +112,9 @@
     <string name="reader_search_counter">%1$s / %2$s (Page %3$s)</string>
     <string name="reader_search_prev">Previous match</string>
     <string name="reader_search_next">Next match</string>
+    <string name="reader_search_expand">Show search results</string>
+    <string name="reader_search_collapse">Minimize search</string>
+    <string name="reader_search_collapsed_summary">%1$s • %2$s / %3$s (P.%4$s)</string>
     <string name="reader_search_scanned_pdf">This PDF contains scanned images and has no searchable text layer.</string>
     <string name="reader_search_page_badge">Page %1$s</string>
     <string name="reader_search_match_page_banner">Search match • Page %1$s</string>

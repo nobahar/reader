@@ -37,8 +37,10 @@ object GitHubUpdateChecker {
             val apiUrl = URL("https://api.github.com/repos/$repoSlug/releases/latest")
             connection = (apiUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                useCaches = false
                 connectTimeout = 10_000
                 readTimeout = 10_000
+                setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "SayanReader/${BuildConfig.VERSION_NAME}")
             }
